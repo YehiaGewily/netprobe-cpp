@@ -29,9 +29,10 @@ Each release includes a `SHA256SUMS.txt` — always verify your download with `s
   - **Cleartext HTTP**: request line and `Host:` header, which names hosts even when no DNS was observed.
   - **DNS/mDNS**: A/AAAA/CNAME, plus **PTR** (names LAN devices that never appear in a forward lookup), SRV, TXT, and **HTTPS/SVCB** records.
 - **Encrypted-DNS visibility**: detects DoH/DoT/DoQ and **Encrypted Client Hello**, and tells you when name resolution has moved off the wire rather than silently showing bare IPs.
-- **Packet detail pane**: click any packet to see a structured Frame → Tunnel → Network → Transport → Application decode plus an `xxd`-style hex dump of the raw bytes.
-- **Flows view**: sortable per-connection byte totals, one-second rate, **initial TCP RTT** (from the SYN / SYN-ACK delta, color-coded by latency), duration, **per-flow retransmission and out-of-order rates**, service, hostname, owning process, Country, and ASN/organization, with a detail pane and live rate sparkline. Flow keys are canonical, so both directions of a peer-to-peer conversation collapse into a single row.
-- **Statistics view**: protocol hierarchy, top talkers by bytes, and name-resolution health.
+- **Focus Workspaces**: four dedicated full-width views (**Overview**, **Flows**, **Packets**, **Statistics**) switchable via segmented pulse-strip tabs or `Ctrl+1..4`, eliminating cramped multi-split docking layouts.
+- **Unified Inspector**: a shared detail panel for deep inspection of selected flows (endpoints, live rate sparkline, duration, loss, GeoIP) and packets (structured Frame → Tunnel → Network → Transport → Application decode plus an adaptive 16/8/4-byte `xxd`-style hex dump). Docks inline with a draggable splitter on wide screens, and seamlessly transitions into a responsive **overlay drawer** with drop shadow below 1100 scaled px.
+- **Flows view**: 12-column sortable per-connection byte totals, one-second rate, **initial TCP RTT** (from the SYN / SYN-ACK delta, color-coded by latency), duration, **per-flow retransmission and out-of-order rates**, service, hostname, owning process, Country, and ASN/organization, with horizontal scrolling (`ScrollX`), frozen columns, and compact row density toggle.
+- **Overview & Statistics**: 4 KPI telemetry cards with sublines, dynamic-fit 60-second bandwidth chart with TCP/UDP overlay, Top Services, Name Resolution health summary, and Top Talkers by volume.
 - **Process resolution**: the *App* column in both the packet list and the flows table shows the owning process on Windows (iphlpapi), Linux (`/proc/net/*` + `/proc/<pid>/fd/`), and macOS (`proc_pidfdinfo`). Flows capture the process while the socket is live, so the name persists after a short-lived connection closes. Running elevated widens coverage to other users' processes.
 - **Filtering and export**: live BPF capture filters such as `tcp port 443`, a separate display filter over captured packets, PCAP export, and flow export to CSV or JSON.
 - **Light and dark themes**, adjustable UI scale, and keyboard shortcuts — all persisted between runs.
@@ -39,7 +40,7 @@ Each release includes a `SHA256SUMS.txt` — always verify your download with `s
 
 | Live packet analysis | Connection flows | Offline PCAP mode |
 | --- | --- | --- |
-| ![Packet list with a selected TLS ClientHello, its SNI decode, and hex dump](docs/assets/live-packets.png) | ![Per-connection flows table with service, RTT, and flow detail pane](docs/assets/flows.png) | ![Dashboard after opening the bundled sample capture](docs/assets/offline-pcap.png) |
+| ![Packet list with a selected TLS ClientHello, its SNI decode, and hex dump](docs/assets/live-packets.png) | ![Per-connection flows table with service, RTT, and flow detail pane](docs/assets/flows.png) | ![Overview after opening the bundled sample capture](docs/assets/offline-pcap.png) |
 | Protocol, hostname, and per-packet hex | Rate, service, GeoIP, and ASN | No administrator rights required |
 
 ## Tech Stack

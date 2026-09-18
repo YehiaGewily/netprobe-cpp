@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Focus Workspaces architecture replacing the cramped 5-panel dockspace with 4 dedicated full-width views: Overview, Flows, Packets, and Statistics, accessible via segmented pulse-strip tabs and `Ctrl+1..4` shortcuts.
+- Unified Inspector panel (`src/ui/Inspector.cpp`) consolidating flow diagnostics and packet protocol decodes, featuring adaptive key column width and responsive 16/8/4-byte `xxd` hex dumps.
+- Responsive overlay drawer mode for the Inspector when window content width is below 1100 scaled px, featuring a subtle alpha drop shadow, click-outside and `Esc` dismissal, and automatic opening upon flow or packet selection.
+- Discoverability menu section "View → Keyboard shortcuts" displaying all global shortcuts (`Ctrl+1..4`, `Ctrl+I`, `Esc`, `Space`, `/`, `Ctrl+O`).
+- Horizontal scrolling (`ScrollX`), frozen headers/first columns, column reordering, column hiding, and compact row density toggle in Flows and Packets tables.
+
+### Changed
+- Command bar and pulse strip adaptively compress below 900 scaled px, hiding the sparkline, compacting telemetry labels, and shrinking BPF filter and adapter inputs with hover tooltips for full values.
+- Overview and Statistics dynamically compute card and chart heights without fixed pixel offsets, gracefully wrapping to 2×2 grids and single-column layouts at narrow widths or high DPI scaling.
+- Settings persistence tracks active workspace, inspector width, inspector open state, and flows compact density in `netprobe-settings.ini`.
+
 ## [1.3.1] - 2026-09-02
 
 ### Added
