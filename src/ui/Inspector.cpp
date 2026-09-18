@@ -252,10 +252,10 @@ namespace ui {
                     { "Duration", formatDuration(flow.firstSeen, flow.lastSeen) }
                 };
                 if (flow.key.protocol == "TCP") {
-                    trafficRows.push_back({ "Retrans", std::to_string(flow.retransmissionsUp) + " / " +
-                        std::to_string(flow.retransmissionsDown) });
-                    trafficRows.push_back({ "Reordered", std::to_string(flow.outOfOrderUp) + " / " +
-                        std::to_string(flow.outOfOrderDown) });
+                    trafficRows.emplace_back("Retrans", std::to_string(flow.retransmissionsUp) + " / " +
+                        std::to_string(flow.retransmissionsDown));
+                    trafficRows.emplace_back("Reordered", std::to_string(flow.outOfOrderUp) + " / " +
+                        std::to_string(flow.outOfOrderDown));
                 }
                 renderAdaptiveKvTable("##flowTraffic", trafficRows, scaled(16.0f));
 
@@ -413,7 +413,7 @@ namespace ui {
             if (ImGui::CollapsingHeader("Transport", kHeaderFlags)) {
                 std::vector<KvRow> transRows;
                 if (p.srcPort != 0 || p.dstPort != 0) {
-                    transRows.push_back({ "Ports", std::to_string(p.srcPort) + " -> " + std::to_string(p.dstPort) });
+                    transRows.emplace_back("Ports", std::to_string(p.srcPort) + " -> " + std::to_string(p.dstPort));
                 }
                 if (p.protocol == "TCP") {
                     std::string flags;
@@ -422,10 +422,10 @@ namespace ui {
                     if (p.tcpFin) flags += "FIN ";
                     if (p.tcpRst) flags += "RST ";
                     if (!flags.empty()) flags.pop_back();
-                    transRows.push_back({ "TCP flags", flags.empty() ? std::string{"--"} : flags });
-                    transRows.push_back({ "Sequence", std::to_string(p.tcpSeq) });
+                    transRows.emplace_back("TCP flags", flags.empty() ? std::string{"--"} : flags);
+                    transRows.emplace_back("Sequence", std::to_string(p.tcpSeq));
                 }
-                transRows.push_back({ "Payload", std::to_string(p.payloadLength) + " bytes" });
+                transRows.emplace_back("Payload", std::to_string(p.payloadLength) + " bytes");
                 renderAdaptiveKvTable("##pktTrans", transRows, scaled(16.0f));
                 ImGui::Dummy(ImVec2(0, scaled(4.0f)));
             }

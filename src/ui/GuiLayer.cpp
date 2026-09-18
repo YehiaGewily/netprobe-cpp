@@ -279,13 +279,15 @@ namespace ui {
         if (!file) return;
         file << "theme=" << (m_darkTheme ? "dark" : "light") << '\n';
         file << "scale=" << m_uiScale << '\n';
-        const char* wsName = "Overview";
-        switch (m_workspace) {
-            case Workspace::Overview: wsName = "Overview"; break;
-            case Workspace::Flows: wsName = "Flows"; break;
-            case Workspace::Packets: wsName = "Packets"; break;
-            case Workspace::Statistics: wsName = "Statistics"; break;
-        }
+        const char* wsName = [this]() {
+            switch (m_workspace) {
+                case Workspace::Overview:   return "Overview";
+                case Workspace::Flows:      return "Flows";
+                case Workspace::Packets:    return "Packets";
+                case Workspace::Statistics: return "Statistics";
+            }
+            return "Overview";
+        }();
         file << "workspace=" << wsName << '\n';
         file << "inspector_width=" << m_inspectorWidth << '\n';
         file << "inspector_open=" << (m_inspectorOpen ? "1" : "0") << '\n';
