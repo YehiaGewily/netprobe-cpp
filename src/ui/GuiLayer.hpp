@@ -68,6 +68,21 @@ namespace ui {
             std::string displayLabel() const {
                 return description.empty() ? name : description;
             }
+
+            // Strips boilerplate 'Network adapter' prefix and 'on local host'
+            // suffix to produce a clean, readable name for compact dropdowns.
+            std::string shortLabel() const {
+                std::string label = displayLabel();
+                constexpr std::string_view prefix = "Network adapter '";
+                if (label.rfind(prefix, 0) == 0) {
+                    label = label.substr(prefix.size());
+                    const auto pos = label.rfind("' on local host");
+                    if (pos != std::string::npos) {
+                        label = label.substr(0, pos);
+                    }
+                }
+                return label;
+            }
         };
 
         GuiLayer(core::PacketQueue& queue);
@@ -183,6 +198,17 @@ namespace ui {
         double m_lastFlowsRefresh = -1.0;
         uint64_t m_maxFlowBytes = 0;
         bool m_flowSortDirty = true;
+        uint64_t m_flowsCacheVersion = 0;
+
+        // Flows table toolbar and display filter
+        char m_flowsFilter[128]{};
+        bool m_flowsCompact = false;
+        std::vector<size_t> m_filteredFlowIndexes;
+        std::string m_flowsFilterSignature;
+
+        // Table layout reset flags
+        bool m_resetFlowsTableSettings = false;
+        bool m_resetPacketTableSettings = false;
 
         // Windows DPI: content scale of the monitor the window sits on.
         float m_contentScale = 1.0f;
@@ -205,9 +231,21 @@ namespace ui {
         std::optional<core::FlowKey> m_flowRateKey;
         double m_lastFlowSampleTime = 0.0;
 
+        // Workspaces and Inspector
+        enum class Workspace { Overview, Flows, Packets, Statistics };
+        Workspace m_workspace = Workspace::Overview;
+
+        enum class InspectorSubject { None, Flow, Packet };
+        InspectorSubject m_inspectorSubject = InspectorSubject::None;
+        std::optional<core::FlowKey> m_selectedFlow;
+        float m_inspectorWidth = 360.0f;
+        bool m_inspectorOpen = true;
+        bool m_drawerExplicitlyOpened = false;
+
         // Persisted preferences (netprobe-settings.ini).
         bool m_darkTheme = true;
         float m_uiScale = 1.0f;
+        std::string m_pcapFileName;
 
         void processQueue();
         void renderUI();
@@ -215,34 +253,40 @@ namespace ui {
         void openPcapFile(const std::string& path);
         void openPcapDialog();
         void applyTheme();
+        void updateWindowTitleBarTheme();
         void loadFonts();
         void loadSettings();
         void saveSettings() const;
         void handleShortcuts();
+        void toggleInspector();
         void setPaused(bool paused);
         void setStatus(std::string message, bool isError);
         void refreshFlowsCache();
         void sortFlowsCache();
         void captureWindowGeometry();
-        // Fixed pixel sizes authored at 100% scale, adjusted for monitor DPI.
-        float scaled(float value) const { return value * m_contentScale; }
+        // Fixed pixel sizes authored at 100% scale, adjusted for monitor DPI and UI scale.
+        float scaled(float value) const { return value * m_contentScale * m_uiScale; }
         bool exportFlowsCsv(const std::string& path, std::string& error);
         bool packetMatchesDisplayFilter(const core::ParsedPacket& packet,
             const std::string& needleLower) const;
+        bool flowMatchesFilter(const core::Flow& flow, const core::GeoIPInfo& geo,
+            const std::string& needleLower) const;
         static void linearizeBuffer(const ScrollingBuffer& buffer,
             std::vector<float>& time, std::vector<float>& data);
+        void sampleSelectedFlowRate();
 
-        // Panels
+        // Panels and Shell components
         void renderTopBar();
         void renderControlBar();
         void renderEncryptedDnsNotice();
+        void renderPulseStrip();
+        void renderStatusBar();
+        void renderInspector();
         bool encryptedDnsDominates() const;
         void renderPacketTable();
-        void renderPacketDetail();
-        void renderCharts();
+        void renderOverview();
         void renderEmptyState();
         void renderFlowsTable();
-        void renderFlowDetail(const core::Flow& flow, const core::GeoIPInfo& geo);
         void renderStatsView();
         void renderKpiStrip();
 
@@ -259,8 +303,6 @@ namespace ui {
         ImFont* m_fontHeadline = nullptr;
         ImFont* m_fontBrand = nullptr;
         ImFont* m_fontMono = nullptr; // monospace, used by the hex dump pane
-
-        bool m_layoutBuilt = false;
     };
 
 } // namespace ui

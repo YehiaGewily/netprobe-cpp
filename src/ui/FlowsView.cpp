@@ -1,13 +1,16 @@
 #include "ui/GuiLayer.hpp"
 #include "ui/GuiTheme.hpp"
+#include "ui/UiWidgets.hpp"
 #include "core/FlowAggregator.hpp"
 #include "core/FlowExporter.hpp"
 #include "core/GeoIPResolver.hpp"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "implot.h"
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <string>
 #include <tuple>
@@ -19,6 +22,22 @@ namespace ui {
     namespace {
 
         using core::organizationLabel;
+
+        bool containsCI(const std::string& haystack, const std::string& needleLower) {
+            if (needleLower.empty()) return true;
+            if (haystack.size() < needleLower.size()) return false;
+            for (size_t i = 0; i + needleLower.size() <= haystack.size(); ++i) {
+                bool match = true;
+                for (size_t j = 0; j < needleLower.size(); ++j) {
+                    if (static_cast<char>(std::tolower(static_cast<unsigned char>(haystack[i + j]))) != needleLower[j]) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) return true;
+            }
+            return false;
+        }
 
         uint64_t retransmissionsOf(const core::Flow& flow) {
             return flow.retransmissionsUp + flow.retransmissionsDown;
@@ -42,27 +61,27 @@ namespace ui {
                 / static_cast<double>(flow.packets);
         }
 
-        // Two-column key/value row used by the flow detail pane.
-        void detailRow(const char* key, const std::string& value) {
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            ImGui::TextColored(kText3, "%s", key);
-            ImGui::TableSetColumnIndex(1);
-            if (value.empty() || value == "-") {
-                ImGui::TextDisabled("--");
-            } else {
-                ImGui::TextColored(kText1, "%s", value.c_str());
-                if (ImGui::CalcTextSize(value.c_str()).x > ImGui::GetContentRegionAvail().x) {
-                    ImGui::SetItemTooltip("%s", value.c_str());
-                }
-            }
-        }
-
     }
 
     bool GuiLayer::exportFlowsCsv(const std::string& path, std::string& error) {
         return core::FlowExporter::writeCsv(m_session.flows(currentUnixTimeMicroseconds()),
             path, error, &m_geoIPResolver);
+    }
+
+    bool GuiLayer::flowMatchesFilter(const core::Flow& flow, const core::GeoIPInfo& geo,
+                                     const std::string& needleLower) const {
+        if (needleLower.empty()) return true;
+        if (containsCI(flow.hostname, needleLower)) return true;
+        if (containsCI(flow.key.dstIP, needleLower)) return true;
+        if (containsCI(flow.key.srcIP, needleLower)) return true;
+        if (containsCI(flow.service, needleLower)) return true;
+        if (containsCI(flow.process, needleLower)) return true;
+        if (containsCI(flow.key.protocol, needleLower)) return true;
+        if (containsCI(organizationLabel(geo), needleLower)) return true;
+        if (containsCI(geo.country, needleLower)) return true;
+        if (flow.key.dstPort != 0 && containsCI(std::to_string(flow.key.dstPort), needleLower)) return true;
+        if (flow.key.srcPort != 0 && containsCI(std::to_string(flow.key.srcPort), needleLower)) return true;
+        return false;
     }
 
     // Refresh the shared flow snapshot on a 0.5s cadence. Copying every flow,
@@ -75,6 +94,7 @@ namespace ui {
 
         m_flowsCache = m_session.flows(currentUnixTimeMicroseconds());
         m_activeFlowCount = m_flowsCache.size();
+        m_flowsCacheVersion++;
 
         // The geo cache persists across refreshes so each destination IP is
         // resolved once; keep it from growing without bound on long captures.
@@ -143,108 +163,10 @@ namespace ui {
             return m_flowSortAscending ? comparison < 0 : comparison > 0;
         };
         std::sort(m_flowsCache.begin(), m_flowsCache.end(), compareFlows);
-    }
-
-    void GuiLayer::renderFlowDetail(const core::Flow& flow, const core::GeoIPInfo& geo) {
-        const std::string& host = flow.hostname.empty() ? flow.key.dstIP : flow.hostname;
-
-        if (m_fontBrand) ImGui::PushFont(m_fontBrand);
-        ImGui::TextColored(kText1, "%s", host.c_str());
-        if (m_fontBrand) ImGui::PopFont();
-        if (!flow.service.empty()) {
-            ImGui::SameLine();
-            drawDot(serviceColor(flow.service));
-            ImGui::SameLine();
-            ImGui::TextColored(kText2, "%s", flow.service.c_str());
-        }
-        if (ImGui::SmallButton("Show packets")) {
-            // The selection already filters Live Packets; this is a discoverable
-            // affordance that just focuses that window.
-            ImGui::SetWindowFocus("Live Packets");
-        }
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Clear selection")) {
-            m_packetFlowFilter.reset();
-            return;
-        }
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-
-        constexpr ImGuiTableFlags kFieldFlags =
-            ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoBordersInBody;
-        if (ImGui::BeginTable("FlowDetailFields", 2, kFieldFlags)) {
-            ImGui::TableSetupColumn("##key", ImGuiTableColumnFlags_WidthFixed, 78.0f);
-            ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch);
-
-            detailRow("Endpoints", (flow.key.srcIP + ":" + std::to_string(flow.key.srcPort) +
-                "  ->  " + flow.key.dstIP + ":" + std::to_string(flow.key.dstPort)).c_str());
-            detailRow("Protocol", flow.key.protocol);
-            detailRow("Process", flow.process);
-            detailRow("Country", geo.country.empty() ? "-" : geo.country);
-            detailRow("Org", organizationLabel(geo));
-            // Name the direction by its endpoint rather than "up"/"down": for a
-            // peer-to-peer flow neither side is the client.
-            detailRow((flow.key.srcIP + " sent").c_str(), formatBytes(flow.bytesUp));
-            detailRow((flow.key.dstIP + " sent").c_str(), formatBytes(flow.bytesDown));
-            detailRow("Packets", std::to_string(flow.packets));
-            detailRow("Rate", formatBytes(static_cast<uint64_t>(flow.rateBytesPerSecond)) + "/s");
-            if (flow.initialRttMicroseconds > 0) {
-                detailRow("Init RTT", formatFloat(static_cast<double>(flow.initialRttMicroseconds) / 1000.0, 1) + " ms");
-            } else {
-                detailRow("Init RTT", "");
-            }
-            detailRow("Duration", formatDuration(flow.firstSeen, flow.lastSeen));
-            if (flow.key.protocol == "TCP") {
-                // Per direction and absolute here: the table already shows the
-                // combined rate, and when diagnosing you need to know which
-                // side is losing packets.
-                detailRow("Retrans", std::to_string(flow.retransmissionsUp) + " / " +
-                    std::to_string(flow.retransmissionsDown));
-                detailRow("Reordered", std::to_string(flow.outOfOrderUp) + " / " +
-                    std::to_string(flow.outOfOrderDown));
-            }
-
-            ImGui::EndTable();
-        }
-
-        if (flow.encryptedTunnel) {
-            ImGui::Spacing();
-            ImGui::TextColored(kWarning, "Encrypted tunnel");
-            ImGui::TextWrapped(
-                "This flow carries other traffic inside it. NetProbe can measure "
-                "the tunnel but cannot see the conversations within.");
-        }
-
-        ImGui::Spacing();
-        ImGui::TextColored(kText3, "RATE — last 2 minutes");
-        if (ImPlot::BeginPlot("##flowRate", ImVec2(-1, 110),
-                ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText | ImPlotFlags_NoLegend |
-                ImPlotFlags_NoBoxSelect | ImPlotFlags_NoFrame)) {
-            ImPlot::SetupAxes(nullptr, nullptr,
-                ImPlotAxisFlags_NoLabel | ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks,
-                ImPlotAxisFlags_NoLabel | ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks | ImPlotAxisFlags_AutoFit);
-            ImPlot::SetupAxisLimits(ImAxis_X1, glfwGetTime() - 120.0, glfwGetTime(), ImGuiCond_Always);
-            linearizeBuffer(m_flowRateHistory, m_scratchTime, m_scratchData);
-            if (!m_scratchData.empty()) {
-                ImPlot::PlotShaded("B/s",
-                    m_scratchTime.data(), m_scratchData.data(),
-                    static_cast<int>(m_scratchData.size()), 0.0,
-                    ImPlotSpec(ImPlotProp_FillColor, kAccent,
-                               ImPlotProp_FillAlpha, 0.18f));
-                ImPlot::PlotLine("B/s",
-                    m_scratchTime.data(), m_scratchData.data(),
-                    static_cast<int>(m_scratchData.size()),
-                    ImPlotSpec(ImPlotProp_LineColor, kAccent,
-                               ImPlotProp_LineWeight, 1.5f));
-            }
-            ImPlot::EndPlot();
-        }
+        m_flowsCacheVersion++;
     }
 
     void GuiLayer::renderFlowsTable() {
-        ImGui::Begin("Flows");
-
         refreshFlowsCache();
         static const core::GeoIPInfo kNoGeo{};
         const auto geoFor = [this](const std::string& ip) -> const core::GeoIPInfo& {
@@ -252,60 +174,96 @@ namespace ui {
             return it == m_flowGeoCache.end() ? kNoGeo : it->second;
         };
 
-        // Locate the selected flow (if any) and keep its rate history sampled
-        // so the detail pane can draw a sparkline. Copied by value because the
-        // cached flows vector may be re-sorted below.
-        std::optional<core::Flow> selectedFlow;
-        if (m_packetFlowFilter) {
-            for (const auto& flow : m_flowsCache) {
-                if (flow.key == *m_packetFlowFilter) { selectedFlow = flow; break; }
+        if (m_resetFlowsTableSettings) {
+            if (auto* table = ImGui::TableFindByID(ImGui::GetID("FlowsTable"))) {
+                ImGui::TableResetSettings(table);
             }
-        }
-        if (selectedFlow) {
-            if (!m_flowRateKey || !(*m_flowRateKey == selectedFlow->key)) {
-                m_flowRateKey = selectedFlow->key;
-                m_flowRateHistory.Erase();
-                m_lastFlowSampleTime = 0.0;
-            }
-            const double now = glfwGetTime();
-            if (now - m_lastFlowSampleTime >= 0.5) {
-                m_flowRateHistory.AddPoint(static_cast<float>(now),
-                    static_cast<float>(selectedFlow->rateBytesPerSecond));
-                m_lastFlowSampleTime = now;
-            }
-        } else if (m_flowRateKey) {
-            m_flowRateKey.reset();
-            m_flowRateHistory.Erase();
+            m_resetFlowsTableSettings = false;
         }
 
-        // When a flow is selected the window splits: table left, detail right.
-        const float detailWidth = scaled(330.0f);
-        const bool showDetail = selectedFlow.has_value()
-            && ImGui::GetContentRegionAvail().x > detailWidth + scaled(260.0f);
-        if (showDetail) {
-            ImGui::BeginChild("##flowTableHost",
-                ImVec2(ImGui::GetContentRegionAvail().x - detailWidth - 8.0f, 0), false);
+        // Toolbar: search filter, fit columns button, density toggle, flow count
+        ImGui::SetNextItemWidth(scaled(220.0f));
+        ImGui::InputTextWithHint("##flowsFilter", "Search flows...", m_flowsFilter, sizeof(m_flowsFilter));
+        ImGui::SetItemTooltip("Filter flows by host, org, country, service, process, IP, port, or protocol.");
+        if (m_flowsFilter[0] != '\0') {
+            ImGui::SameLine(0.0f, 4.0f);
+            if (ImGui::SmallButton("x##clearFlowsFilter")) {
+                m_flowsFilter[0] = '\0';
+            }
         }
 
-        constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_ScrollY
+        ImGui::SameLine();
+        if (ImGui::Button("Fit columns##flows")) {
+            if (auto* table = ImGui::TableFindByID(ImGui::GetID("FlowsTable"))) {
+                ImGui::TableSetColumnWidthAutoAll(table);
+            }
+        }
+        ImGui::SetItemTooltip("Auto-fit all column widths to content");
+
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Compact", &m_flowsCompact)) {
+            saveSettings();
+        }
+        ImGui::SetItemTooltip("Compact row padding");
+
+        const bool flowsFilterActive = m_flowsFilter[0] != '\0';
+        if (flowsFilterActive) {
+            std::string signature{m_flowsFilter};
+            signature += "|" + std::to_string(m_flowsCache.size()) + "|" + std::to_string(m_flowsCacheVersion);
+            if (m_flowsFilterSignature != signature) {
+                m_flowsFilterSignature = std::move(signature);
+                std::string needle{m_flowsFilter};
+                for (char& c : needle) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+                m_filteredFlowIndexes.clear();
+                m_filteredFlowIndexes.reserve(m_flowsCache.size());
+                for (size_t index = 0; index < m_flowsCache.size(); ++index) {
+                    const auto& flow = m_flowsCache[index];
+                    const auto& geo = geoFor(flow.key.dstIP);
+                    if (flowMatchesFilter(flow, geo, needle)) {
+                        m_filteredFlowIndexes.push_back(index);
+                    }
+                }
+            }
+        }
+        const int rowCount = flowsFilterActive
+            ? static_cast<int>(m_filteredFlowIndexes.size())
+            : static_cast<int>(m_flowsCache.size());
+
+        ImGui::SameLine();
+        if (flowsFilterActive) {
+            ImGui::TextDisabled("%d / %zu flows", rowCount, m_flowsCache.size());
+        } else {
+            ImGui::TextDisabled("%zu flows", m_flowsCache.size());
+        }
+        ImGui::Spacing();
+
+        constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_ScrollX
+            | ImGuiTableFlags_ScrollY
             | ImGuiTableFlags_RowBg
             | ImGuiTableFlags_Borders
             | ImGuiTableFlags_Resizable
+            | ImGuiTableFlags_Reorderable
+            | ImGuiTableFlags_Hideable
             | ImGuiTableFlags_Sortable;
 
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
+            m_flowsCompact ? ImVec2(scaled(6.0f), scaled(2.0f)) : ImVec2(scaled(8.0f), scaled(5.0f)));
+
         if (ImGui::BeginTable("FlowsTable", 12, tableFlags)) {
-            ImGui::TableSetupColumn("Host", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("Country", ImGuiTableColumnFlags_WidthFixed, scaled(65.0f));
-            ImGui::TableSetupColumn("Org", ImGuiTableColumnFlags_WidthFixed, scaled(180.0f));
-            ImGui::TableSetupColumn("Service", ImGuiTableColumnFlags_WidthFixed, scaled(100.0f));
-            ImGui::TableSetupColumn("Proto", ImGuiTableColumnFlags_WidthFixed, scaled(100.0f));
-            ImGui::TableSetupColumn("Pkts", ImGuiTableColumnFlags_WidthFixed, scaled(65.0f));
-            ImGui::TableSetupColumn("Bytes", ImGuiTableColumnFlags_WidthFixed, scaled(90.0f));
-            ImGui::TableSetupColumn("Rate", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, scaled(90.0f));
+            ImGui::TableSetupScrollFreeze(1, 1);
+            ImGui::TableSetupColumn("Host", ImGuiTableColumnFlags_WidthFixed, scaled(240.0f));
+            ImGui::TableSetupColumn("Country", ImGuiTableColumnFlags_WidthFixed, scaled(70.0f));
+            ImGui::TableSetupColumn("Org", ImGuiTableColumnFlags_WidthFixed, scaled(190.0f));
+            ImGui::TableSetupColumn("Service", ImGuiTableColumnFlags_WidthFixed, scaled(110.0f));
+            ImGui::TableSetupColumn("Proto", ImGuiTableColumnFlags_WidthFixed, scaled(95.0f));
+            ImGui::TableSetupColumn("Pkts", ImGuiTableColumnFlags_WidthFixed, scaled(70.0f));
+            ImGui::TableSetupColumn("Bytes", ImGuiTableColumnFlags_WidthFixed, scaled(95.0f));
+            ImGui::TableSetupColumn("Rate", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, scaled(95.0f));
             ImGui::TableSetupColumn("RTT", ImGuiTableColumnFlags_WidthFixed, scaled(85.0f));
-            ImGui::TableSetupColumn("Retrans", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_PreferSortDescending, scaled(78.0f));
-            ImGui::TableSetupColumn("Dur", ImGuiTableColumnFlags_WidthFixed, scaled(70.0f));
-            ImGui::TableSetupColumn("App", ImGuiTableColumnFlags_WidthFixed, scaled(130.0f));
+            ImGui::TableSetupColumn("Retrans", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_PreferSortDescending, scaled(80.0f));
+            ImGui::TableSetupColumn("Dur", ImGuiTableColumnFlags_WidthFixed, scaled(75.0f));
+            ImGui::TableSetupColumn("App", ImGuiTableColumnFlags_WidthFixed, scaled(150.0f));
             ImGui::TableHeadersRow();
 
             if (ImGuiTableSortSpecs* sortSpecs = ImGui::TableGetSortSpecs(); sortSpecs && sortSpecs->SpecsDirty) {
@@ -317,29 +275,40 @@ namespace ui {
             if (m_flowSortDirty) sortFlowsCache();
 
             ImGuiListClipper clipper;
-            clipper.Begin(static_cast<int>(m_flowsCache.size()));
+            clipper.Begin(rowCount);
             while (clipper.Step()) {
                 for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index) {
-                    const auto& flow = m_flowsCache[static_cast<size_t>(index)];
+                    const size_t flowIndex = flowsFilterActive
+                        ? m_filteredFlowIndexes[static_cast<size_t>(index)]
+                        : static_cast<size_t>(index);
+                    const auto& flow = m_flowsCache[flowIndex];
                     const std::string& host = flow.hostname.empty() ? flow.key.dstIP : flow.hostname;
                     const auto& geoInfo = geoFor(flow.key.dstIP);
                     const std::string country = geoInfo.country.empty() ? "-" : geoInfo.country;
                     const std::string organization = organizationLabel(geoInfo);
                     const uint64_t totalBytes = flow.bytesUp + flow.bytesDown;
-                    const bool selected = m_packetFlowFilter && *m_packetFlowFilter == flow.key;
+                    const bool selected = m_selectedFlow && *m_selectedFlow == flow.key;
 
-                    ImGui::PushID(index);
+                    ImGui::PushID(static_cast<int>(flowIndex));
                     ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    if (ImGui::Selectable(host.c_str(), selected,
-                        ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
+                    const ImVec2 cellStartPos = ImGui::GetCursorPos();
+                    const bool rowClicked = ImGui::Selectable("##selectFlow", selected,
+                        ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
+                    if (rowClicked) {
                         // Click toggles: selecting an already-selected flow clears it.
                         if (selected) {
-                            m_packetFlowFilter.reset();
+                            m_selectedFlow.reset();
+                            m_inspectorSubject = InspectorSubject::None;
+                            m_drawerExplicitlyOpened = false;
                         } else {
-                            m_packetFlowFilter = flow.key;
+                            m_selectedFlow = flow.key;
+                            m_inspectorSubject = InspectorSubject::Flow;
+                            m_inspectorOpen = true;
                         }
                     }
+                    ImGui::SetCursorPos(cellStartPos);
+                    ellipsisCell(host.c_str(), kText1);
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
                         ImGui::SetTooltip("%s\n%s -> %s:%u", host.c_str(),
                             flow.key.srcIP.c_str(), flow.key.dstIP.c_str(), flow.key.dstPort);
@@ -347,17 +316,14 @@ namespace ui {
                     ImGui::TableSetColumnIndex(1);
                     ImGui::TextUnformatted(country.c_str());
                     ImGui::TableSetColumnIndex(2);
-                    ImGui::TextUnformatted(organization.c_str());
-                    if (organization.size() > 24 && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-                        ImGui::SetTooltip("%s", organization.c_str());
-                    }
+                    ellipsisCell(organization.c_str(), kText1);
                     ImGui::TableSetColumnIndex(3);
                     if (flow.service.empty()) {
                         ImGui::TextDisabled("--");
                     } else {
                         drawDot(serviceColor(flow.service));
                         ImGui::SameLine();
-                        ImGui::TextColored(kText1, "%s", flow.service.c_str());
+                        ellipsisCell(flow.service.c_str(), kText1);
                     }
                     ImGui::TableSetColumnIndex(4);
                     const std::string protocolAndPort = flow.key.protocol + ":" + std::to_string(flow.key.dstPort);
@@ -369,23 +335,25 @@ namespace ui {
                     {
                         const std::string bytes = formatBytes(totalBytes);
                         const ImVec2 cellMin = ImGui::GetCursorScreenPos();
-                        const float cellW = ImGui::GetContentRegionAvail().x;
-                        const float barH = 4.0f;
+                        const float cellW = std::max(0.0f, ImGui::GetContentRegionAvail().x);
+                        const float barH = 3.0f;
                         const float fraction = m_maxFlowBytes == 0
                             ? 0.0f
                             : static_cast<float>(totalBytes) / static_cast<float>(m_maxFlowBytes);
                         ImDrawList* dl = ImGui::GetWindowDrawList();
                         const float trackY = cellMin.y + ImGui::GetTextLineHeight() + 2.0f;
-                        dl->AddRectFilled(
-                            ImVec2(cellMin.x, trackY),
-                            ImVec2(cellMin.x + cellW, trackY + barH),
-                            ImGui::GetColorU32(ImVec4(kAccent.x, kAccent.y, kAccent.z, 0.10f)),
-                            barH * 0.5f);
-                        dl->AddRectFilled(
-                            ImVec2(cellMin.x, trackY),
-                            ImVec2(cellMin.x + cellW * fraction, trackY + barH),
-                            ImGui::GetColorU32(kAccent),
-                            barH * 0.5f);
+                        if (cellW > 2.0f) {
+                            dl->AddRectFilled(
+                                ImVec2(cellMin.x, trackY),
+                                ImVec2(cellMin.x + cellW, trackY + barH),
+                                ImGui::GetColorU32(ImVec4(kAccent.x, kAccent.y, kAccent.z, 0.10f)),
+                                barH * 0.5f);
+                            dl->AddRectFilled(
+                                ImVec2(cellMin.x, trackY),
+                                ImVec2(cellMin.x + cellW * fraction, trackY + barH),
+                                ImGui::GetColorU32(kAccent),
+                                barH * 0.5f);
+                        }
                         ImGui::TextUnformatted(bytes.c_str());
                     }
                     ImGui::TableSetColumnIndex(7);
@@ -407,12 +375,12 @@ namespace ui {
                         ImGui::TextDisabled("--");
                     } else {
                         const uint64_t retransmissions = retransmissionsOf(flow);
-                        const double rate = retransmissionRateOf(flow);
+                        const double rateVal = retransmissionRateOf(flow);
                         // A couple of percent is where a connection stops
                         // feeling fast, so that is where the colour turns.
-                        const ImVec4& rateColor = rate < 2.0 ? kSuccess
-                                                : rate < 5.0 ? kWarning : kDanger;
-                        ImGui::TextColored(rateColor, "%.1f%%", rate);
+                        const ImVec4& rateColor = rateVal < 2.0 ? kSuccess
+                                                : rateVal < 5.0 ? kWarning : kDanger;
+                        ImGui::TextColored(rateColor, "%.1f%%", rateVal);
                         if ((retransmissions > 0 || outOfOrderOf(flow) > 0)
                             && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
                             ImGui::SetTooltip(
@@ -429,10 +397,7 @@ namespace ui {
                     if (flow.process.empty()) {
                         ImGui::TextDisabled("--");
                     } else {
-                        ImGui::TextColored(kText1, "%s", flow.process.c_str());
-                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-                            ImGui::SetTooltip("%s", flow.process.c_str());
-                        }
+                        ellipsisCell(flow.process.c_str(), kText1);
                     }
                     ImGui::PopID();
                 }
@@ -440,22 +405,8 @@ namespace ui {
 
             ImGui::EndTable();
         }
-
-        if (showDetail) {
-            ImGui::EndChild();
-            ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, kBgSurface);
-            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
-            if (ImGui::BeginChild("##flowDetail", ImVec2(detailWidth, 0), true)) {
-                renderFlowDetail(*selectedFlow, geoFor(selectedFlow->key.dstIP));
-            }
-            ImGui::EndChild();
-            ImGui::PopStyleVar(2);
-            ImGui::PopStyleColor();
-        }
-
-        ImGui::End();
+        ImGui::PopStyleVar();
     }
 
 } // namespace ui
+

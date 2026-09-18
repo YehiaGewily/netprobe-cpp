@@ -8,6 +8,24 @@
 #include "implot.h"
 #include "nfd.h"
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
+#include <dwmapi.h>
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+#ifndef DWMWA_TEXT_COLOR
+#define DWMWA_TEXT_COLOR 36
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -73,7 +91,7 @@ namespace ui {
             height = static_cast<int>(height * scaleY);
         }
 
-        m_window = glfwCreateWindow(width, height, "NetProbe  -  Network Analyzer", nullptr, nullptr);
+        m_window = glfwCreateWindow(width, height, "NetProbe - Network Analyzer", nullptr, nullptr);
         if (!m_window) {
             glfwTerminate();
             return false;
@@ -107,6 +125,7 @@ namespace ui {
         icons[2] = {kEmbeddedIcon48Size, kEmbeddedIcon48Size,
             const_cast<unsigned char*>(kEmbeddedIcon48Pixels)};
         glfwSetWindowIcon(m_window, 3, icons);
+        updateWindowTitleBarTheme();
         glfwShowWindow(m_window);
 
         glfwMakeContextCurrent(m_window);
@@ -170,14 +189,30 @@ namespace ui {
         const std::filesystem::path semibold = "C:/Windows/Fonts/seguisb.ttf";
         const std::filesystem::path mono     = "C:/Windows/Fonts/consola.ttf";
 
+        // Build a persistent glyph range with default Latin + common UI symbols
+        static ImVector<ImWchar> ranges;
+        if (ranges.empty()) {
+            ImFontGlyphRangesBuilder builder;
+            builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+            // Common symbols: arrows (←, ↑, →, ↓), geometric shapes (■, ▶, ▲, ▼, ●, ○), and dingbats (❚, ✕, ✓)
+            static const ImWchar custom_ranges[] = {
+                0x2190, 0x21FF, // Arrows
+                0x25A0, 0x25FF, // Geometric shapes
+                0x2700, 0x27BF, // Dingbats
+                0
+            };
+            builder.AddRanges(custom_ranges);
+            builder.BuildRanges(&ranges);
+        }
+
         if (std::filesystem::exists(regular)) {
-            m_fontDefault  = io.Fonts->AddFontFromFileTTF(regular.string().c_str(), 15.0f, &cfg);
-            m_fontSmall    = io.Fonts->AddFontFromFileTTF(regular.string().c_str(), 12.0f, &cfg);
+            m_fontDefault  = io.Fonts->AddFontFromFileTTF(regular.string().c_str(), 15.0f, &cfg, ranges.Data);
+            m_fontSmall    = io.Fonts->AddFontFromFileTTF(regular.string().c_str(), 12.0f, &cfg, ranges.Data);
             const auto& semiPath = std::filesystem::exists(semibold) ? semibold : regular;
-            m_fontHeadline = io.Fonts->AddFontFromFileTTF(semiPath.string().c_str(), 28.0f, &cfg);
-            m_fontBrand    = io.Fonts->AddFontFromFileTTF(semiPath.string().c_str(), 16.0f, &cfg);
+            m_fontHeadline = io.Fonts->AddFontFromFileTTF(semiPath.string().c_str(), 28.0f, &cfg, ranges.Data);
+            m_fontBrand    = io.Fonts->AddFontFromFileTTF(semiPath.string().c_str(), 16.0f, &cfg, ranges.Data);
             m_fontMono     = std::filesystem::exists(mono)
-                ? io.Fonts->AddFontFromFileTTF(mono.string().c_str(), 13.0f, &cfg)
+                ? io.Fonts->AddFontFromFileTTF(mono.string().c_str(), 13.0f, &cfg, ranges.Data)
                 : m_fontDefault;
         } else {
             // Fall back to the bundled bitmap font if Segoe UI is unavailable.
@@ -206,6 +241,21 @@ namespace ui {
                 } catch (...) {
                     m_uiScale = 1.0f;
                 }
+            } else if (key == "workspace") {
+                if (value == "Overview") m_workspace = Workspace::Overview;
+                else if (value == "Flows") m_workspace = Workspace::Flows;
+                else if (value == "Packets") m_workspace = Workspace::Packets;
+                else if (value == "Statistics") m_workspace = Workspace::Statistics;
+            } else if (key == "inspector_width") {
+                try {
+                    m_inspectorWidth = std::clamp(std::stof(value), 200.0f, 2000.0f);
+                } catch (...) {
+                    m_inspectorWidth = 360.0f;
+                }
+            } else if (key == "inspector_open") {
+                m_inspectorOpen = (value != "false" && value != "0");
+            } else if (key == "flows_compact") {
+                m_flowsCompact = (value != "false" && value != "0");
             } else if (key == "window") {
                 int x = 0, y = 0, w = 0, h = 0, maximized = 0;
                 // Extracted rather than scanf'd: type-safe, and it avoids the
@@ -229,6 +279,17 @@ namespace ui {
         if (!file) return;
         file << "theme=" << (m_darkTheme ? "dark" : "light") << '\n';
         file << "scale=" << m_uiScale << '\n';
+        const char* wsName = "Overview";
+        switch (m_workspace) {
+            case Workspace::Overview: wsName = "Overview"; break;
+            case Workspace::Flows: wsName = "Flows"; break;
+            case Workspace::Packets: wsName = "Packets"; break;
+            case Workspace::Statistics: wsName = "Statistics"; break;
+        }
+        file << "workspace=" << wsName << '\n';
+        file << "inspector_width=" << m_inspectorWidth << '\n';
+        file << "inspector_open=" << (m_inspectorOpen ? "1" : "0") << '\n';
+        file << "flows_compact=" << (m_flowsCompact ? "1" : "0") << '\n';
         if (m_savedWindowW > 0 && m_savedWindowH > 0) {
             file << "window=" << m_savedWindowX << ' ' << m_savedWindowY << ' '
                  << m_savedWindowW << ' ' << m_savedWindowH << ' '
@@ -303,7 +364,7 @@ namespace ui {
         c[ImGuiCol_TitleBg]               = kBgBase;
         c[ImGuiCol_TitleBgActive]         = kBgBase;
         c[ImGuiCol_TitleBgCollapsed]      = kBgBase;
-        c[ImGuiCol_MenuBarBg]             = kBgBase;
+        c[ImGuiCol_MenuBarBg]             = kBgElevated;
         c[ImGuiCol_ScrollbarBg]           = ImVec4(0, 0, 0, 0);
         c[ImGuiCol_ScrollbarGrab]         = kBgActive;
         c[ImGuiCol_ScrollbarGrabHovered]  = kBorder;
@@ -369,6 +430,39 @@ namespace ui {
         pc[ImPlotCol_LegendBg]     = kBgElevated;
         pc[ImPlotCol_LegendBorder] = kBorderSoft;
         pc[ImPlotCol_LegendText]   = kText1;
+
+        updateWindowTitleBarTheme();
+    }
+
+    void GuiLayer::updateWindowTitleBarTheme() {
+#ifdef _WIN32
+        if (!m_window) return;
+        HWND hwnd = glfwGetWin32Window(m_window);
+        if (!hwnd) return;
+
+        // 1. Immersive dark mode for window caption & non-client controls (Win 10 20H1+ and Win 11)
+        BOOL useDarkMode = m_darkTheme ? TRUE : FALSE;
+        if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDarkMode, sizeof(useDarkMode)))) {
+            constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+            DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1, &useDarkMode, sizeof(useDarkMode));
+        }
+
+        // 2. Windows 11 custom title bar caption, text, and border coloring (Build 22000+)
+        // Seamlessly blends the OS title bar into the app's top Command Bar (#12141B)
+        COLORREF captionColor = m_darkTheme
+            ? RGB(18, 20, 27)      // #12141B, matching kBgElevated
+            : RGB(245, 247, 251);  // #F5F7FB, matching light theme base
+        COLORREF textColor = m_darkTheme
+            ? RGB(244, 246, 250)   // #F4F6FA, matching kText1
+            : RGB(15, 23, 42);     // #0F172A, matching light kText1
+        COLORREF borderColor = m_darkTheme
+            ? RGB(26, 28, 36)      // #1A1C24, matching kBorderSoft
+            : RGB(203, 213, 225);
+
+        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &captionColor, sizeof(captionColor));
+        DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &textColor, sizeof(textColor));
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
+#endif
     }
 
     void GuiLayer::run() {
@@ -419,6 +513,51 @@ namespace ui {
             glClearColor(kBgBase.x, kBgBase.y, kBgBase.z, 1.00f);
             glClear(GL_COLOR_BUFFER_BIT);
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+            const char* ssPath = std::getenv("NETPROBE_SCREENSHOT");
+            static int ssFrames = 0;
+            if (ssPath && ++ssFrames == 8) {
+#ifdef _WIN32
+#pragma pack(push, 1)
+                struct BMPHeader {
+                    uint16_t type{0x4D42};
+                    uint32_t size{0};
+                    uint16_t reserved1{0};
+                    uint16_t reserved2{0};
+                    uint32_t offBits{54};
+                    uint32_t dibSize{40};
+                    int32_t width{0};
+                    int32_t height{0};
+                    uint16_t planes{1};
+                    uint16_t bitCount{32};
+                    uint32_t compression{0};
+                    uint32_t sizeImage{0};
+                    int32_t xPelsPerMeter{0};
+                    int32_t yPelsPerMeter{0};
+                    uint32_t clrUsed{0};
+                    uint32_t clrImportant{0};
+                };
+#pragma pack(pop)
+                std::vector<uint8_t> pixels(display_w * display_h * 4);
+                glReadPixels(0, 0, display_w, display_h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                for (size_t i = 0; i < pixels.size(); i += 4) {
+                    std::swap(pixels[i], pixels[i + 2]);
+                }
+                BMPHeader hdr;
+                hdr.size = 54 + static_cast<uint32_t>(pixels.size());
+                hdr.width = display_w;
+                hdr.height = display_h;
+                hdr.sizeImage = static_cast<uint32_t>(pixels.size());
+                std::ofstream out(ssPath, std::ios::binary);
+                if (out) {
+                    out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+                    out.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
+                }
+                if (std::getenv("NETPROBE_EXIT_AFTER_SCREENSHOT")) {
+                    glfwSetWindowShouldClose(m_window, GLFW_TRUE);
+                }
+#endif
+            }
 
             glfwSwapBuffers(m_window);
         }
@@ -529,8 +668,38 @@ namespace ui {
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) {
             openPcapDialog();
         }
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_I)) {
+            toggleInspector();
+        }
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_1)) {
+            m_workspace = Workspace::Overview;
+        }
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_2)) {
+            m_workspace = Workspace::Flows;
+        }
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_3)) {
+            m_workspace = Workspace::Packets;
+        }
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_4)) {
+            m_workspace = Workspace::Statistics;
+        }
         // Text-editing keys only act as shortcuts when no input field owns them.
         if (!io.WantTextInput) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                if (m_inspectorSubject != InspectorSubject::None || m_selectedFlow.has_value() || m_selectedPacketIndex != -1) {
+                    m_inspectorSubject = InspectorSubject::None;
+                    m_selectedFlow.reset();
+                    m_selectedPacketIndex = -1;
+                    m_drawerExplicitlyOpened = false;
+                } else {
+                    const ImGuiViewport* vp = ImGui::GetMainViewport();
+                    const bool isDrawerMode = vp ? (vp->WorkSize.x < scaled(1100.0f)) : false;
+                    if (isDrawerMode) {
+                        m_inspectorOpen = false;
+                        m_drawerExplicitlyOpened = false;
+                    }
+                }
+            }
             if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
                 setPaused(!m_capturePaused);
             }
@@ -540,72 +709,22 @@ namespace ui {
         }
     }
 
-    void GuiLayer::renderUI() {
-        handleShortcuts();
-
-        // Host window that owns the menu bar, control bar, and dockspace.
-        const ImGuiViewport* viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(viewport->WorkPos);
-        ImGui::SetNextWindowSize(viewport->WorkSize);
-        ImGui::SetNextWindowViewport(viewport->ID);
-
-        const ImGuiWindowFlags hostFlags =
-            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-            ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
-            ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_MenuBar;
-
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGui::Begin("##NetProbeHost", nullptr, hostFlags);
-        ImGui::PopStyleVar(3);
-
-        renderTopBar();
-        renderControlBar();
-        renderEncryptedDnsNotice();
-
-        const ImGuiID dockspaceId = ImGui::GetID("NetProbeDockspace");
-        if (!m_layoutBuilt) {
-            m_layoutBuilt = true;
-            ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspaceId);
-            const bool needsLayout = !root || root->IsLeafNode();
-            if (needsLayout) {
-                ImGui::DockBuilderRemoveNode(dockspaceId);
-                ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
-                ImGui::DockBuilderSetNodeSize(dockspaceId, ImGui::GetContentRegionAvail());
-
-                ImGuiID topId, bottomId;
-                ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Up, 0.50f, &topId, &bottomId);
-
-                ImGuiID flowsId, rightId;
-                ImGui::DockBuilderSplitNode(bottomId, ImGuiDir_Left, 0.45f, &flowsId, &rightId);
-
-                ImGuiID packetsId, detailId;
-                ImGui::DockBuilderSplitNode(rightId, ImGuiDir_Up, 0.55f, &packetsId, &detailId);
-
-                ImGui::DockBuilderDockWindow("Dashboard", topId);
-                ImGui::DockBuilderDockWindow("Statistics", topId);
-                ImGui::DockBuilderDockWindow("Flows", flowsId);
-                ImGui::DockBuilderDockWindow("Live Packets", packetsId);
-                ImGui::DockBuilderDockWindow("Packet Detail", detailId);
-                ImGui::DockBuilderFinish(dockspaceId);
-
-                // Keep the Dashboard tab in front of Statistics on first run.
-                if (ImGuiDockNode* topNode = ImGui::DockBuilderGetNode(topId)) {
-                    topNode->SelectedTabId = ImHashStr("Dashboard");
-                }
+    void GuiLayer::toggleInspector() {
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        const bool isDrawerMode = vp ? (vp->WorkSize.x < scaled(1100.0f)) : false;
+        if (isDrawerMode) {
+            const bool isCurrentlyShowing = m_inspectorOpen &&
+                (m_inspectorSubject != InspectorSubject::None || m_drawerExplicitlyOpened);
+            if (isCurrentlyShowing) {
+                m_inspectorOpen = false;
+                m_drawerExplicitlyOpened = false;
+            } else {
+                m_inspectorOpen = true;
+                m_drawerExplicitlyOpened = true;
             }
+        } else {
+            m_inspectorOpen = !m_inspectorOpen;
         }
-        ImGui::DockSpace(dockspaceId, ImVec2(0, 0), ImGuiDockNodeFlags_None);
-
-        ImGui::End();
-
-        renderCharts();
-        renderStatsView();
-        renderFlowsTable();
-        renderPacketTable();
-        renderPacketDetail();
     }
 
     void GuiLayer::setDevices(const std::vector<DeviceInfo>& devices) {
@@ -623,6 +742,9 @@ namespace ui {
         m_maxFlowBytes = 0;
         m_activeFlowCount = 0;
         m_selectedPacketIndex = -1;
+        m_selectedFlow.reset();
+        m_inspectorSubject = InspectorSubject::None;
+        m_drawerExplicitlyOpened = false;
         m_appCounts.clear();
         m_protocolCounts.clear();
         m_protocolBytes.clear();
@@ -645,6 +767,7 @@ namespace ui {
         clearCaptureView();
         setPaused(false);
         m_captureActive = false;
+        m_pcapFileName = std::filesystem::path(path).filename().string();
         if (onPcapFileSelected) {
             onPcapFileSelected(path);
         }
@@ -666,39 +789,26 @@ namespace ui {
     }
 
     void GuiLayer::renderTopBar() {
-        if (!ImGui::BeginMenuBar()) return;
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(scaled(9.0f), scaled(5.0f)));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(scaled(8.0f), 0.0f));
 
-        // Brand
-        if (m_fontBrand) ImGui::PushFont(m_fontBrand);
-        ImGui::TextColored(kText1, "NetProbe");
-        if (m_fontBrand) ImGui::PopFont();
-
-        // Capture state indicator: pulsing green when live traffic is being
-        // consumed, amber when paused, muted when idle.
-        ImGui::SameLine(0.0f, 14.0f);
-        {
-            const bool paused = m_capturePaused;
-            const bool live = !paused && m_currentMbps > 0.0001f;
-            const float pulse = live
-                ? 0.55f + 0.45f * (0.5f + 0.5f * std::sin(static_cast<float>(glfwGetTime()) * 3.0f))
-                : 1.0f;
-            const ImVec4 dotColor = paused
-                ? kWarning
-                : live
-                    ? ImVec4(kSuccess.x, kSuccess.y, kSuccess.z, pulse)
-                    : ImVec4(kText3.x, kText3.y, kText3.z, 1.0f);
-            const float r = 4.0f;
-            const ImVec2 cursor = ImGui::GetCursorScreenPos();
-            ImGui::GetWindowDrawList()->AddCircleFilled(
-                ImVec2(cursor.x + r, cursor.y + ImGui::GetTextLineHeight() * 0.5f),
-                r, ImGui::GetColorU32(dotColor));
-            ImGui::Dummy(ImVec2(r * 2.0f + 6.0f, ImGui::GetTextLineHeight()));
-            ImGui::SameLine();
-            const char* label = paused ? "Paused" : live ? "Live" : "Idle";
-            ImGui::TextColored(paused || live ? kText2 : kText3, "%s", label);
+        if (!ImGui::BeginMenuBar()) {
+            ImGui::PopStyleVar(2);
+            return;
         }
 
-        ImGui::SameLine(0.0f, 18.0f);
+        const float availW = ImGui::GetContentRegionAvail().x;
+        const bool narrow = (availW < scaled(1150.0f));
+        const bool veryNarrow = (availW < scaled(920.0f));
+
+        // 1. Brand: NetProbe
+        if (m_fontBrand) ImGui::PushFont(m_fontBrand);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(kAccent, "NetProbe");
+        if (m_fontBrand) ImGui::PopFont();
+
+        // 2. Menus: File, View
+        ImGui::SameLine(0.0f, scaled(8.0f));
         if (ImGui::BeginMenu("File")) {
             if (ImGui::MenuItem("Open PCAP...", "Ctrl+O", false, m_nfdInitialized)) {
                 openPcapDialog();
@@ -764,7 +874,7 @@ namespace ui {
                     const bool selected = std::abs(m_uiScale - scales[i]) < 0.01f;
                     if (ImGui::MenuItem(labels[i], nullptr, selected) && !selected) {
                         m_uiScale = scales[i];
-                        ImGui::GetStyle().FontScaleMain = m_uiScale;
+                        applyTheme();
                         saveSettings();
                     }
                 }
@@ -772,36 +882,65 @@ namespace ui {
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Reset layout")) {
-                m_layoutBuilt = false;
+                m_workspace = Workspace::Overview;
+                const float totalW = ImGui::GetWindowWidth();
+                m_inspectorWidth = (totalW >= scaled(1500.0f)) ? 380.0f : 320.0f;
+                m_inspectorOpen = true;
+                m_flowsCompact = false;
+                m_resetFlowsTableSettings = true;
+                m_resetPacketTableSettings = true;
+                saveSettings();
+            }
+            ImGui::Separator();
+            if (ImGui::BeginMenu("Keyboard shortcuts")) {
+                ImGui::MenuItem("Overview workspace", "Ctrl+1", false, false);
+                ImGui::MenuItem("Flows workspace", "Ctrl+2", false, false);
+                ImGui::MenuItem("Packets workspace", "Ctrl+3", false, false);
+                ImGui::MenuItem("Statistics workspace", "Ctrl+4", false, false);
+                ImGui::Separator();
+                ImGui::MenuItem("Toggle Inspector", "Ctrl+I", false, false);
+                ImGui::MenuItem("Clear selection / Close drawer", "Esc", false, false);
+                ImGui::Separator();
+                ImGui::MenuItem("Pause / Resume capture", "Space", false, false);
+                ImGui::MenuItem("Focus packet filter", "/", false, false);
+                ImGui::MenuItem("Open PCAP file...", "Ctrl+O", false, false);
+                ImGui::EndMenu();
             }
             ImGui::EndMenu();
         }
 
-        ImGui::EndMenuBar();
-    }
+        // 3. Subtle vertical divider
+        ImGui::SameLine(0.0f, scaled(8.0f));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(kBorderSoft, "|");
+        ImGui::SameLine(0.0f, scaled(8.0f));
 
-    void GuiLayer::renderControlBar() {
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, kBgBase);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18, 10));
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-        const float barHeight = ImGui::GetFrameHeightWithSpacing() + 6.0f;
+        // 4. Adapter Selector
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(kText3, "Adapter:");
+        ImGui::SameLine(0.0f, scaled(4.0f));
 
-        ImGui::BeginChild("##controlBar", ImVec2(0, barHeight), false, ImGuiWindowFlags_NoScrollbar);
+        const float adapterW = veryNarrow ? scaled(130.0f) : (narrow ? scaled(170.0f) : scaled(230.0f));
+        ImGui::SetNextItemWidth(adapterW);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, scaled(6.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Border, kBorderSoft);
 
-        // Adapter selector
-        ImGui::TextColored(kText3, "ADAPTER");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(scaled(300.0f));
+        const std::string currentAdapterLabel = m_devices.empty()
+            ? "No adapters"
+            : m_devices[m_selectedDeviceIndex].shortLabel();
+
         if (m_devices.empty()) {
             ImGui::BeginDisabled();
-            ImGui::BeginCombo("##deviceCombo", "No adapters detected");
+            ImGui::BeginCombo("##deviceCombo", "No adapters");
             ImGui::EndCombo();
             ImGui::EndDisabled();
-        } else if (ImGui::BeginCombo("##deviceCombo", m_devices[m_selectedDeviceIndex].displayLabel().c_str())) {
+        } else if (ImGui::BeginCombo("##deviceCombo", currentAdapterLabel.c_str())) {
             for (int n = 0; n < static_cast<int>(m_devices.size()); n++) {
                 const bool is_selected = (m_selectedDeviceIndex == n);
-                if (ImGui::Selectable(m_devices[n].displayLabel().c_str(), is_selected)) {
+                if (ImGui::Selectable(m_devices[n].shortLabel().c_str(), is_selected)) {
                     m_selectedDeviceIndex = n;
+                    m_pcapFileName.clear();
                     clearCaptureView();
                     setPaused(false);
                     if (onDeviceSelected) {
@@ -814,21 +953,43 @@ namespace ui {
             }
             ImGui::EndCombo();
         }
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        if (!m_devices.empty()) {
+            ImGui::SetItemTooltip("Adapter: %s\n%s",
+                m_devices[m_selectedDeviceIndex].displayLabel().c_str(),
+                m_devices[m_selectedDeviceIndex].name.c_str());
+        }
 
-        // Start / Stop / Pause capture controls.
-        ImGui::SameLine(0.0f, 10.0f);
+        // 5. Start / Stop Button (Tactile rounded pill)
+        ImGui::SameLine(0.0f, scaled(6.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, scaled(6.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(scaled(11.0f), scaled(4.0f)));
+
         if (m_captureActive) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(kDanger.x, kDanger.y, kDanger.z, 0.18f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(kDanger.x, kDanger.y, kDanger.z, 0.30f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(kDanger.x, kDanger.y, kDanger.z, 0.42f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(kDanger.x, kDanger.y, kDanger.z, 0.70f));
             ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
+
             if (ImGui::Button("Stop")) {
                 if (onCaptureStopRequested) onCaptureStopRequested();
                 m_captureActive = false;
                 setStatus("Capture stopped.", false);
             }
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(5);
         } else {
             ImGui::BeginDisabled(m_devices.empty());
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(kSuccess.x, kSuccess.y, kSuccess.z, 0.18f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(kSuccess.x, kSuccess.y, kSuccess.z, 0.30f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(kSuccess.x, kSuccess.y, kSuccess.z, 0.42f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(kSuccess.x, kSuccess.y, kSuccess.z, 0.70f));
             ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
+
             if (ImGui::Button("Start")) {
+                m_pcapFileName.clear();
                 clearCaptureView();
                 setPaused(false);
                 if (onDeviceSelected) {
@@ -837,23 +998,59 @@ namespace ui {
                     setStatus("Capture started.", false);
                 }
             }
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(5);
             ImGui::EndDisabled();
         }
         ImGui::SetItemTooltip(m_captureActive
             ? "Stop the live capture (retained packets stay available for export)"
             : "Start capturing on the selected adapter");
 
-        ImGui::SameLine(0.0f, 6.0f);
-        if (ImGui::Button(m_capturePaused ? "Resume" : "Pause")) {
-            setPaused(!m_capturePaused);
-        }
-        ImGui::SetItemTooltip("Freeze the live view without stopping capture (Space)");
+        // 6. Pause / Resume Button
+        ImGui::SameLine(0.0f, scaled(5.0f));
+        if (m_capturePaused) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(kWarning.x, kWarning.y, kWarning.z, 0.18f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(kWarning.x, kWarning.y, kWarning.z, 0.30f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(kWarning.x, kWarning.y, kWarning.z, 0.42f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(kWarning.x, kWarning.y, kWarning.z, 0.70f));
+            ImGui::PushStyleColor(ImGuiCol_Text, kWarning);
 
-        ImGui::SameLine(0.0f, 24.0f);
-        ImGui::TextColored(kText3, "FILTER");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(scaled(240.0f));
+            if (ImGui::Button("Resume")) {
+                setPaused(false);
+            }
+            ImGui::PopStyleColor(5);
+            ImGui::SetItemTooltip("Resume live view updates (Space)");
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, kBgInput);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kBgHover);
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, kBgActive);
+            ImGui::PushStyleColor(ImGuiCol_Border, kBorderSoft);
+            ImGui::PushStyleColor(ImGuiCol_Text, kText2);
+
+            if (ImGui::Button("Pause")) {
+                setPaused(true);
+            }
+            ImGui::PopStyleColor(5);
+            ImGui::SetItemTooltip("Freeze the live view without stopping capture (Space)");
+        }
+        ImGui::PopStyleVar(3); // FrameRounding, FrameBorderSize, FramePadding
+
+        // 7. Subtle divider before filter
+        ImGui::SameLine(0.0f, scaled(8.0f));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(kBorderSoft, "|");
+        ImGui::SameLine(0.0f, scaled(8.0f));
+
+        // 8. BPF Filter
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(kText3, "Filter:");
+        ImGui::SameLine(0.0f, scaled(5.0f));
+
+        const float bpfW = veryNarrow ? scaled(95.0f) : (narrow ? scaled(130.0f) : scaled(180.0f));
+        ImGui::SetNextItemWidth(bpfW);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, scaled(6.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Border, (m_bpfFilter[0] != '\0') ? kAccentSoft : kBorderSoft);
+
         if (ImGui::InputTextWithHint("##bpfFilter", "tcp port 443",
                 m_bpfFilter, sizeof(m_bpfFilter), ImGuiInputTextFlags_EnterReturnsTrue)) {
             std::string error;
@@ -863,39 +1060,116 @@ namespace ui {
                 setStatus(error.empty() ? "Unable to apply BPF filter." : error, true);
             }
         }
-        ImGui::SetItemTooltip("Capture filter (BPF syntax) — press Enter to apply.\nOnly affects what is captured, not what is shown.");
-
-        // Status messages expire after a few seconds instead of lingering
-        // until the next action replaces them.
-        if (!m_captureStatus.empty() && glfwGetTime() - m_captureStatusTime > 6.0) {
-            m_captureStatus.clear();
-        }
-        if (!m_captureStatus.empty()) {
-            ImGui::SameLine(0.0f, 18.0f);
-            ImGui::TextColored(m_captureStatusIsError ? kDanger : kSuccess, "%s", m_captureStatus.c_str());
-        }
-
-        // Right-aligned overrun badge so users see when the UI is dropping.
-        if (const size_t dropped = m_queue.droppedPackets(); dropped > 0) {
-            const std::string badge = formatCount(dropped) + " dropped";
-            const float w = ImGui::CalcTextSize(badge.c_str()).x;
-            ImGui::SameLine(ImGui::GetContentRegionMax().x - w - 18.0f);
-            ImGui::TextColored(kWarning, "%s", badge.c_str());
-            ImGui::SetItemTooltip("Packets evicted from the UI queue because capture outpaced the display.\nThe oldest packets are dropped first; counters keep running.");
-        }
-
-        ImGui::EndChild();
-        ImGui::PopStyleVar(2);
         ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
 
-        // Brand hairline below the control bar: a faint cyan→violet sweep that
-        // spans the full width, echoing the website's gradient system while
-        // still reading as a divider.
-        const ImVec2 lineP = ImGui::GetCursorScreenPos();
-        const float lineW = ImGui::GetContentRegionAvail().x;
-        drawGradientRectH(ImGui::GetWindowDrawList(), lineP,
-            ImVec2(lineP.x + lineW, lineP.y + std::max(1.0f, scaled(1.5f))),
-            kIsDarkTheme ? 0.55f : 0.70f);
+        if (m_bpfFilter[0] != '\0') {
+            ImGui::SameLine(0.0f, scaled(4.0f));
+            if (ImGui::SmallButton("x##clearBpf")) {
+                m_bpfFilter[0] = '\0';
+                std::string error;
+                if (onBpfFilterRequested) onBpfFilterRequested(m_bpfFilter, error);
+                setStatus("BPF filter cleared.", false);
+            }
+            ImGui::SetItemTooltip("Clear active BPF filter");
+        } else {
+            ImGui::SetItemTooltip("Capture filter (BPF syntax) — press Enter to apply.\nOnly affects what is captured, not what is shown.");
+        }
+
+        // 9. Right section: Inspector toggle + Status Pill Badge
+        const float rightSectionW = scaled(200.0f);
+        const float cursorX = ImGui::GetCursorPosX();
+        const float targetRightX = ImGui::GetWindowWidth() - rightSectionW - scaled(16.0f);
+        if (targetRightX > cursorX + scaled(16.0f)) {
+            ImGui::SameLine(targetRightX);
+        } else {
+            ImGui::SameLine(0.0f, scaled(12.0f));
+        }
+
+        // Inspector Toggle Button
+        {
+            const ImGuiViewport* vp = ImGui::GetMainViewport();
+            const bool isDrawerMode = vp ? (vp->WorkSize.x < scaled(1100.0f)) : false;
+            const bool inspectorActive = isDrawerMode
+                ? (m_inspectorOpen && (m_inspectorSubject != InspectorSubject::None || m_drawerExplicitlyOpened))
+                : m_inspectorOpen;
+
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, scaled(6.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(scaled(9.0f), scaled(3.5f)));
+            if (inspectorActive) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(kAccent.x, kAccent.y, kAccent.z, 0.14f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(kAccent.x, kAccent.y, kAccent.z, 0.22f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(kAccent.x, kAccent.y, kAccent.z, 0.30f));
+                ImGui::PushStyleColor(ImGuiCol_Border, kAccent);
+                ImGui::PushStyleColor(ImGuiCol_Text, kAccent);
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, kBgInput);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kBgHover);
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, kBgActive);
+                ImGui::PushStyleColor(ImGuiCol_Border, kBorderSoft);
+                ImGui::PushStyleColor(ImGuiCol_Text, kText3);
+            }
+            if (ImGui::Button("Inspector")) {
+                toggleInspector();
+            }
+            ImGui::PopStyleColor(5);
+            ImGui::PopStyleVar(3);
+            ImGui::SetItemTooltip("%s the details inspector (Ctrl+I)", inspectorActive ? "Hide" : "Show");
+        }
+
+        // Status Pill Badge (Live / Paused / Idle)
+        ImGui::SameLine(0.0f, scaled(8.0f));
+        {
+            const bool paused = m_capturePaused;
+            const bool live = !paused && m_currentMbps > 0.0001f;
+            const float pulse = live
+                ? 0.55f + 0.45f * (0.5f + 0.5f * std::sin(static_cast<float>(glfwGetTime()) * 3.0f))
+                : 1.0f;
+            const ImVec4 dotColor = paused
+                ? kWarning
+                : live
+                    ? ImVec4(kSuccess.x, kSuccess.y, kSuccess.z, pulse)
+                    : ImVec4(kText3.x, kText3.y, kText3.z, 1.0f);
+            const ImVec4 badgeBg = paused
+                ? ImVec4(kWarning.x, kWarning.y, kWarning.z, 0.14f)
+                : live
+                    ? ImVec4(kSuccess.x, kSuccess.y, kSuccess.z, 0.14f)
+                    : ImVec4(kBgInput.x, kBgInput.y, kBgInput.z, 0.80f);
+            const ImVec4 badgeBorder = paused
+                ? ImVec4(kWarning.x, kWarning.y, kWarning.z, 0.55f)
+                : live
+                    ? ImVec4(kSuccess.x, kSuccess.y, kSuccess.z, 0.55f)
+                    : kBorderSoft;
+
+            const char* label = paused ? "Paused" : live ? "Live" : "Idle";
+
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, scaled(10.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(scaled(9.0f), scaled(3.5f)));
+            ImGui::PushStyleColor(ImGuiCol_Button, badgeBg);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, badgeBg);
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, badgeBg);
+            ImGui::PushStyleColor(ImGuiCol_Border, badgeBorder);
+            ImGui::PushStyleColor(ImGuiCol_Text, dotColor);
+
+            std::string badgeText = label;
+            ImGui::SmallButton(badgeText.c_str());
+
+            ImGui::PopStyleColor(5);
+            ImGui::PopStyleVar(3);
+            ImGui::SetItemTooltip(m_captureActive
+                ? (paused ? "Capture is paused (Space to resume)" : "Live capture is streaming")
+                : "Engine is idle (Select adapter and click Start)");
+        }
+
+        ImGui::EndMenuBar();
+        ImGui::PopStyleVar(2);
+    }
+
+    void GuiLayer::renderControlBar() {
+        // Unified directly into the top command bar (renderTopBar) to eliminate
+        // fragmented rows and maximize vertical space for network data.
     }
 
     bool GuiLayer::encryptedDnsDominates() const {

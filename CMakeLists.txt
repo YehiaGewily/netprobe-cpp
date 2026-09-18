@@ -257,16 +257,18 @@ set(NETPROBE_CORE_SOURCES
 
 set(NETPROBE_GUI_SOURCES
     src/main.cpp
-    src/ui/Dashboard.cpp
     src/ui/FlowsView.cpp
     src/ui/GuiLayer.cpp
-    src/ui/PacketDetail.cpp
+    src/ui/Inspector.cpp
+    src/ui/Overview.cpp
     src/ui/PacketView.cpp
+    src/ui/Shell.cpp
     src/ui/StatsView.cpp
 
     src/ui/EmbeddedIcon.hpp
     src/ui/GuiLayer.hpp
     src/ui/GuiTheme.hpp
+    src/ui/UiWidgets.hpp
 )
 
 # ImGui Backend Wrapper

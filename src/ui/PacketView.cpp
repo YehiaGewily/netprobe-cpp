@@ -1,7 +1,9 @@
 #include "ui/GuiLayer.hpp"
 #include "ui/GuiTheme.hpp"
+#include "ui/UiWidgets.hpp"
 #include "core/FlowAggregator.hpp"
 #include "imgui.h"
+#include "imgui_internal.h"
 
 #include <cctype>
 #include <chrono>
@@ -71,7 +73,12 @@ namespace ui {
     }
 
     void GuiLayer::renderPacketTable() {
-        ImGui::Begin("Live Packets");
+        if (m_resetPacketTableSettings) {
+            if (auto* table = ImGui::TableFindByID(ImGui::GetID("PacketTable"))) {
+                ImGui::TableResetSettings(table);
+            }
+            m_resetPacketTableSettings = false;
+        }
 
         // Toolbar: display filter + view controls. The display filter narrows
         // what is shown; it never affects capture (that's the BPF box above).
@@ -102,6 +109,13 @@ namespace ui {
         if (ImGui::Button("Clear capture")) {
             clearCaptureView();
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Fit columns##packets")) {
+            if (auto* table = ImGui::TableFindByID(ImGui::GetID("PacketTable"))) {
+                ImGui::TableSetColumnWidthAutoAll(table);
+            }
+        }
+        ImGui::SetItemTooltip("Auto-fit all column widths to content");
 
         if (m_packetFlowFilter) {
             ImGui::SameLine();
@@ -165,16 +179,23 @@ namespace ui {
         }
         ImGui::Spacing();
 
-        if (ImGui::BeginTable("PacketTable", 7,
-            ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable)) {
+        constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_ScrollX
+            | ImGuiTableFlags_ScrollY
+            | ImGuiTableFlags_RowBg
+            | ImGuiTableFlags_Borders
+            | ImGuiTableFlags_Resizable
+            | ImGuiTableFlags_Reorderable
+            | ImGuiTableFlags_Hideable;
 
-            ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, scaled(105.0f));
-            ImGui::TableSetupColumn("Source IP", ImGuiTableColumnFlags_WidthFixed, scaled(110.0f));
-            ImGui::TableSetupColumn("Dest IP", ImGuiTableColumnFlags_WidthFixed, scaled(110.0f));
-            ImGui::TableSetupColumn("Protocol", ImGuiTableColumnFlags_WidthFixed, scaled(60.0f));
-            ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, scaled(60.0f));
-            ImGui::TableSetupColumn("App", ImGuiTableColumnFlags_WidthFixed, scaled(140.0f));
-            ImGui::TableSetupColumn("Service / Info", ImGuiTableColumnFlags_WidthStretch);
+        if (ImGui::BeginTable("PacketTable", 7, tableFlags)) {
+            ImGui::TableSetupScrollFreeze(1, 1);
+            ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, scaled(110.0f));
+            ImGui::TableSetupColumn("Source IP", ImGuiTableColumnFlags_WidthFixed, scaled(140.0f));
+            ImGui::TableSetupColumn("Dest IP", ImGuiTableColumnFlags_WidthFixed, scaled(140.0f));
+            ImGui::TableSetupColumn("Protocol", ImGuiTableColumnFlags_WidthFixed, scaled(75.0f));
+            ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, scaled(70.0f));
+            ImGui::TableSetupColumn("App", ImGuiTableColumnFlags_WidthFixed, scaled(150.0f));
+            ImGui::TableSetupColumn("Service / Info", ImGuiTableColumnFlags_WidthFixed, scaled(320.0f));
             ImGui::TableHeadersRow();
 
             ImGuiListClipper clipper;
@@ -200,6 +221,8 @@ namespace ui {
                     if (ImGui::Selectable(timeText.c_str(), selected,
                             ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
                         m_selectedPacketIndex = static_cast<int>(packetIndex);
+                        m_inspectorSubject = InspectorSubject::Packet;
+                        m_inspectorOpen = true;
                         // Inspecting a packet while rows stream past is
                         // hopeless — implicitly hold the view still.
                         m_autoScroll = false;
@@ -252,7 +275,7 @@ namespace ui {
                     // Resolved once at ingest (see processQueue) so the name is
                     // stable after the socket closes and costs nothing here.
                     if (!record.process.empty()) {
-                        ImGui::TextColored(kText1, "%s", record.process.c_str());
+                        ellipsisCell(record.process.c_str(), kText1);
                     } else {
                         ImGui::TextDisabled("--");
                     }
@@ -273,18 +296,18 @@ namespace ui {
                                                   : p.info;
                         if (!detail.empty()) {
                             ImGui::SameLine();
-                            ImGui::TextColored(kText3, "%s", detail.c_str());
+                            ellipsisCell(detail.c_str(), kText3);
                         }
                     } else if (!p.sni.empty()) {
                         ImGui::TextColored(kText3, "TLS");
                         ImGui::SameLine();
-                        ImGui::TextColored(kText2, "%s", p.sni.c_str());
+                        ellipsisCell(p.sni.c_str(), kText2);
                     } else if (!p.info.empty()) {
-                        ImGui::TextColored(kText2, "%s", p.info.c_str());
+                        ellipsisCell(p.info.c_str(), kText2);
                     } else if (const auto hostname = m_session.lookupHostname(p.dstIP)) {
                         ImGui::TextColored(kText3, "host");
                         ImGui::SameLine();
-                        ImGui::TextColored(kText2, "%s", hostname->c_str());
+                        ellipsisCell(hostname->c_str(), kText2);
                     } else if (p.dstPort == 443 || p.srcPort == 443) {
                         ImGui::TextDisabled("HTTPS (encrypted)");
                     } else {
@@ -298,7 +321,6 @@ namespace ui {
 
             ImGui::EndTable();
         }
-        ImGui::End();
     }
 
 } // namespace ui
