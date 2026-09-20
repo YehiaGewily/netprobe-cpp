@@ -8,6 +8,11 @@ prebuilt binaries — no compiler or SDK needed.
 - `data/sample.pcap` — a small capture to try immediately, no admin rights needed
 - `LICENSE` (MIT) and `THIRD_PARTY_LICENSES.md`
 
+This ZIP is the no-installer fallback. Most people should grab the recommended
+one-click download for their platform instead (see the table in the project
+README): the **Windows installer** also sets up the Npcap driver, and the
+**Linux AppImage** is a single double-click file with every library bundled.
+
 On **macOS**, the download is a `.dmg` you mount and open in Finder. Drag
 `NetProbe.app` to `Applications` to install it — the bundled sample capture
 travels with the app, so the "Open bundled sample" button keeps working
@@ -18,12 +23,16 @@ Project home, documentation, and source: https://github.com/YehiaGewily/netprobe
 
 ## Before you start
 
-- **Windows**: install the [Npcap driver](https://npcap.com/#download) (needed
-  for live capture and PCAP support).
+- **Windows**: this ZIP does *not* include the Npcap driver. If you used the
+  `NetProbe-*-Windows-Setup.exe` installer, Npcap was already handled for you.
+  With the ZIP, install the [Npcap driver](https://npcap.com/#download)
+  yourself — it is required for *all* capture on Windows, live and offline
+  PCAP alike (both go through Npcap's `wpcap.dll`).
 - **Linux**: libpcap is statically compiled into the prebuilt binaries, so no
   distro-specific shared libpcap package or SONAME compatibility symlink is
-  needed. Standard desktop runtime dependencies include glibc, GTK3 (used for
-  native file dialogs), OpenGL/Mesa, and window-system libraries.
+  needed. The ZIP still relies on your system's GTK3, OpenGL/Mesa, and
+  window-system libraries (plus glibc); the `.AppImage` download bundles those
+  too if you'd rather not depend on them.
 - **macOS**: libpcap ships with the OS — nothing to install.
 
 ## Quick start

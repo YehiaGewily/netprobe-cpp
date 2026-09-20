@@ -7,6 +7,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Windows installer** (`packaging/windows/netprobe.iss`, Inno Setup): a single `NetProbe-<version>-Windows-Setup.exe` that installs the app, CLI, sample data, and shortcuts, then downloads and launches the official Npcap driver installer when Npcap is missing (downloaded rather than bundled to honor Npcap's license). Wired into CI as a release artifact.
+- **Linux AppImage** (`packaging/linux/build-appimage.sh`): a single self-contained `NetProbe-<version>-Linux-x86_64.AppImage` bundling GTK3/OpenGL and all runtime libraries (libpcap is already static), built and smoke-tested in CI alongside the ZIP.
+- Ad-hoc code-signing of `NetProbe.app` and `netprobe-cli` in macOS CI so quarantined downloads on Apple Silicon are treated as validly (if not identified) signed rather than "damaged".
 - Focus Workspaces architecture replacing the cramped 5-panel dockspace with 4 dedicated full-width views: Overview, Flows, Packets, and Statistics, accessible via segmented pulse-strip tabs and `Ctrl+1..4` shortcuts.
 - Unified Inspector panel (`src/ui/Inspector.cpp`) consolidating flow diagnostics and packet protocol decodes, featuring adaptive key column width and responsive 16/8/4-byte `xxd` hex dumps.
 - Responsive overlay drawer mode for the Inspector when window content width is below 1100 scaled px, featuring a subtle alpha drop shadow, click-outside and `Esc` dismissal, and automatic opening upon flow or packet selection.

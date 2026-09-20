@@ -8,12 +8,15 @@ A real-time and offline network traffic analyzer built with **Modern C++20**, **
 
 ## Download
 
-Download from [GitHub Releases](https://github.com/YehiaGewily/netprobe-cpp/releases):
+Download from [GitHub Releases](https://github.com/YehiaGewily/netprobe-cpp/releases). Each platform has a **recommended one-click download** that needs no prior setup, plus a plain ZIP for advanced users:
 
-- **Windows / Linux** — `NetProbe-<version>-Windows.zip` / `-Linux.zip`.
-- **macOS** — `NetProbe-<version>-Darwin.dmg`. Mount it, drag `NetProbe.app` into `Applications`.
+| Platform | Recommended | What it does | Plain archive |
+| --- | --- | --- | --- |
+| **Windows** | `NetProbe-<version>-Windows-Setup.exe` | Installs the app, CLI, and shortcuts, then downloads & launches the **Npcap driver** for you | `NetProbe-<version>-Windows.zip` |
+| **macOS** | `NetProbe-<version>-Darwin.dmg` | Mount, drag `NetProbe.app` into `Applications` — fully self-contained | *(DMG only)* |
+| **Linux** | `NetProbe-<version>-Linux-x86_64.AppImage` | Single file: `chmod +x` and double-click, all libraries bundled | `NetProbe-<version>-Linux.zip` |
 
-Windows releases require the [Npcap driver](https://npcap.com/#download) for live capture and PCAP support. Linux prebuilt binaries embed libpcap statically (no shared libpcap runtime package required; standard desktop dependencies include glibc, GTK3, OpenGL, and window-system libraries). macOS ships libpcap with the OS.
+Everything the app needs is bundled or fetched for you. The Windows installer handles [Npcap](https://npcap.com/#download) — required for *any* capture on Windows (live and offline PCAP both go through it) — by downloading the official installer at setup time (Npcap's license forbids redistributing it). Linux binaries embed libpcap statically and the AppImage bundles GTK3/OpenGL, so no distro packages are needed. macOS ships libpcap with the OS.
 
 Each release includes a `SHA256SUMS.txt` — always verify your download with `sha256sum -c SHA256SUMS.txt --ignore-missing` (or `Get-FileHash` on Windows) and confirm the download origin. Because binaries are not yet code-signed with commercial certificates (see [SIGNING.md](SIGNING.md)), operating systems may display a prompt on first run. Once the checksum is verified, use the scoped launch option (Windows: "More info" → "Run anyway"; macOS: Control-click → "Open"); never disable system protections globally. See [CHANGELOG.md](CHANGELOG.md) for what's new in each version.
 

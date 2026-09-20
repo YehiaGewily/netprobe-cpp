@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NetProbe
+GenericName=Network Traffic Analyzer
+Comment=Real-time and offline network traffic analyzer
+Exec=NetProbe
+Icon=netprobe
+Terminal=false
+Categories=Network;Monitor;System;
+Keywords=network;packet;capture;pcap;traffic;analyzer;sniffer;

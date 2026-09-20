@@ -111,6 +111,20 @@ jobs:
         if: matrix.build_testing == 'ON'
         run: ctest --test-dir build -C Release --output-on-failure
 
+      # Ad-hoc code-sign the bundle + CLI so macOS (especially Apple Silicon)
+      # treats them as validly signed rather than "damaged" when the download
+      # carries a quarantine flag. This is NOT a Developer ID identity (that
+      # needs a paid Apple certificate -- see SIGNING.md); it only removes the
+      # hard-fail path. Users still Control-click -> Open on first run. Signing
+      # happens before Package so the signature travels into the DMG/ZIP.
+      - name: Ad-hoc code-sign (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          codesign --force --deep --sign - build/NetProbe.app
+          codesign --force --sign - build/netprobe-cli
+          codesign --verify --deep --strict --verbose=2 build/NetProbe.app
+
       # macOS builds a DMG for release AND a ZIP for the smoke test (byte-
       # inspectable without mounting). Windows and Linux stay on ZIP only.
       - name: Package
@@ -228,8 +242,46 @@ jobs:
           "$mountpoint/netprobe-cli" -r "$mountpoint/data/sample.pcap" -o "$RUNNER_TEMP/dmg-flows.json"
           grep -q '"flows"' "$RUNNER_TEMP/dmg-flows.json"
 
-      # Users on macOS receive the .dmg; everywhere else, the .zip.
-      # release-assets/*.{zip,dmg} is the pattern the release job hashes.
+      # Windows users get a one-click installer that also handles the Npcap
+      # driver (which the ZIP cannot). Built from the same Release binaries via
+      # a clean cmake --install staging directory, so it ships exactly the
+      # release layout. See packaging/windows/README.md.
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path CMakeLists.txt -Pattern 'project\(NetProbe VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          if (-not $ver) { throw "could not parse version from CMakeLists.txt" }
+          Write-Host "NetProbe version: $ver"
+          cmake --install build --config Release --component runtime --prefix build\staging
+          choco install innosetup -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & "$iscc" /DAppVersion=$ver /DStagingDir="$(Resolve-Path build\staging)" /DSourceRoot="$(Resolve-Path .)" /O"package" packaging\windows\netprobe.iss
+          if (-not (Test-Path "package\NetProbe-$ver-Windows-Setup.exe")) { throw "installer was not produced" }
+
+      # Linux users get a single-file AppImage (double-click to run, all libs
+      # bundled) alongside the loose-binary ZIP. See packaging/linux/.
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/build-appimage.sh
+
+      # Verify the AppImage bundled its dependencies: extract it (no FUSE
+      # needed) and run the CLI from inside. The GUI can't run headless, but
+      # this proves the packaging and library-bundling worked end to end.
+      - name: Smoke-test AppImage
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          appimage=(package/*.AppImage)
+          chmod +x "${appimage[0]}"
+          "${appimage[0]}" --appimage-extract >/dev/null
+          ./squashfs-root/usr/bin/netprobe-cli --version
+          ./squashfs-root/usr/bin/netprobe-cli -r data/sample.pcap -o appimage-flows.json
+          grep -q '"flows"' appimage-flows.json
+
+      # Users on macOS receive the .dmg, Windows the installer .exe, Linux the
+      # .AppImage; the .zip ships everywhere as a no-installer fallback.
+      # release-assets/*.{zip,dmg,exe,AppImage} is what the release job hashes.
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
@@ -237,6 +289,8 @@ jobs:
           path: |
             package/*.zip
             package/*.dmg
+            package/*.exe
+            package/*.AppImage
           if-no-files-found: error
 
   sanitizers:
@@ -399,22 +453,26 @@ jobs:
           merge-multiple: true
 
       - name: Generate checksums
-        # Hash every publishable artifact (ZIPs everywhere, plus the macOS
-        # DMG). Piped find keeps output stable when a new extension is added.
+        # Hash every publishable artifact: ZIPs everywhere, the macOS DMG, the
+        # Windows installer .exe, and the Linux .AppImage. Piped find keeps
+        # output stable when a new extension is added.
         run: |
           cd release-assets
-          find . -maxdepth 1 \( -name '*.zip' -o -name '*.dmg' \) -type f \
-            -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          find . -maxdepth 1 \
+            \( -name '*.zip' -o -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' \) \
+            -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        # Explicit glob per extension so a missing DMG (e.g. macOS leg
-        # skipped) fails loudly instead of publishing a partial release.
+        # Explicit glob per extension so a missing artifact (e.g. a skipped
+        # platform leg) fails loudly instead of publishing a partial release.
         run: >
           gh release create "${GITHUB_REF_NAME}"
           release-assets/*.zip
           release-assets/*.dmg
+          release-assets/*.exe
+          release-assets/*.AppImage
           release-assets/SHA256SUMS.txt
           --generate-notes
