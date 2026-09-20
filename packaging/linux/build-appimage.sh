@@ -69,6 +69,9 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export PATH="$tools_dir:$PATH"
 export DEPLOY_GTK_VERSION=3
 
+# linuxdeploy rejects icons larger than 512x512, so we ship a pre-sized 256x256
+# copy of resources/netprobe-icon.png (the source is 1024x1024) rather than
+# depend on ImageMagick being present on the build machine.
 echo "==> Running linuxdeploy"
 mkdir -p "$OUTPUT_DIR"
 out="$OUTPUT_DIR/NetProbe-$VERSION-Linux-x86_64.AppImage"
@@ -81,7 +84,7 @@ OUTPUT="$out" VERSION="$VERSION" \
     --executable "$appdir/usr/bin/NetProbe" \
     --executable "$appdir/usr/bin/netprobe-cli" \
     --desktop-file packaging/linux/netprobe.desktop \
-    --icon-file resources/netprobe-icon.png \
+    --icon-file resources/netprobe-icon-256.png \
     --icon-filename netprobe \
     --plugin gtk \
     --output appimage
