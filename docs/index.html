@@ -91,7 +91,7 @@
         maps GeoIP and ASN, and names the process behind every connection — live, or from a PCAP.
       </p>
       <div class="hero__cta">
-        <a class="btn btn--primary" href="https://github.com/YehiaGewily/netprobe-cpp/releases">
+        <a class="btn btn--primary" href="#download">
           Download latest release
           <svg viewBox="0 0 17 17" fill="none" aria-hidden="true">
             <path d="M8.5 2v9m0 0L5 7.5M8.5 11L12 7.5M3 14h11" stroke="currentColor" stroke-width="1.6"
@@ -149,6 +149,36 @@
           </ol>
         </div>
         <p class="inspector__summary" id="decode-summary" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <!-- ================= DOWNLOAD ================= -->
+    <section class="block wrap reveal" id="download">
+      <div class="section-head">
+        <span class="eyebrow">Download</span>
+        <h2>Get NetProbe.</h2>
+        <p>Prebuilt and ready to run — no compiler or SDK needed. Dependencies are bundled or set up for you.</p>
+      </div>
+
+      <div class="dl">
+        <div class="dl__bar">
+          <label class="dl__version">Version
+            <select id="dl-version" aria-label="Choose a release version"></select>
+          </label>
+          <span class="dl__meta" id="dl-meta">Loading releases…</span>
+        </div>
+
+        <div class="dl__grid" id="dl-grid" aria-live="polite"></div>
+
+        <p class="dl__foot" id="dl-foot" hidden>
+          <a id="dl-checksums" href="#" rel="noopener">Verify with SHA256SUMS.txt</a>
+          <span class="dl__dot" aria-hidden="true">·</span>
+          <a id="dl-notes" href="#" rel="noopener">Release notes</a>
+          <span class="dl__dot" aria-hidden="true">·</span>
+          <a href="https://github.com/YehiaGewily/netprobe-cpp/releases" rel="noopener">All releases</a>
+        </p>
       </div>
     </section>
 
@@ -345,7 +375,7 @@
       <div class="section-head">
         <span class="eyebrow">Build from source</span>
         <h2>Clone, build, test.</h2>
-        <p>Prebuilt release ZIPs are on GitHub — or build it yourself in a few commands.</p>
+        <p>Prefer to compile it yourself? <a href="#download">Prebuilt downloads are above</a> — or build from source in a few commands.</p>
       </div>
 
       <div class="tabs" role="tablist" aria-label="Operating system">

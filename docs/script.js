@@ -325,3 +325,178 @@
   /* Section entrance is a pure-CSS load animation (.reveal) — no JS gating,
      so content is never hidden if scripts are slow, blocked, or disabled. */
 })();
+
+/* ============================================================
+   Download picker — populates #download from the GitHub Releases
+   API so links always match real, versioned release assets, and
+   the visitor can pick any version. Fails soft to a link.
+   ============================================================ */
+(function () {
+  "use strict";
+
+  var REPO = "YehiaGewily/netprobe-cpp";
+  var grid = document.getElementById("dl-grid");
+  if (!grid) return;
+
+  var versionSel = document.getElementById("dl-version");
+  var versionWrap = document.querySelector(".dl__version");
+  var meta = document.getElementById("dl-meta");
+  var foot = document.getElementById("dl-foot");
+  var checksums = document.getElementById("dl-checksums");
+  var notes = document.getElementById("dl-notes");
+
+  // Per platform: which asset is the recommended one-click download, and the
+  // ZIP fallback. Order of `primary` patterns is preference order.
+  var CONF = {
+    windows: {
+      name: "Windows",
+      primary: [/-Windows-Setup\.exe$/i],
+      primaryKind: "Installer",
+      alt: [/-Windows\.zip$/i]
+    },
+    macos: {
+      name: "macOS",
+      primary: [/-Darwin\.dmg$/i],
+      primaryKind: "Disk image",
+      alt: [/-Darwin\.zip$/i]
+    },
+    linux: {
+      name: "Linux",
+      primary: [/\.AppImage$/i],
+      primaryKind: "AppImage",
+      alt: [/-Linux\.zip$/i]
+    }
+  };
+
+  function detectOS() {
+    var ua = (navigator.userAgent || "").toLowerCase();
+    var plat = ((navigator.userAgentData && navigator.userAgentData.platform) ||
+      navigator.platform || "").toLowerCase();
+    if (ua.indexOf("windows") > -1 || plat.indexOf("win") > -1) return "windows";
+    // iOS/iPadOS report "mac"; treat all Apple as macOS for the download intent.
+    if (ua.indexOf("mac") > -1 || plat.indexOf("mac") > -1 ||
+      ua.indexOf("iphone") > -1 || ua.indexOf("ipad") > -1) return "macos";
+    if (ua.indexOf("linux") > -1 || ua.indexOf("android") > -1 ||
+      plat.indexOf("linux") > -1) return "linux";
+    return "";
+  }
+
+  function fmtSize(bytes) {
+    if (!bytes) return "";
+    var mb = bytes / 1048576;
+    if (mb >= 1) return mb.toFixed(1) + " MB";
+    return Math.max(1, Math.round(bytes / 1024)) + " KB";
+  }
+
+  function pick(assets, patterns) {
+    for (var p = 0; p < patterns.length; p++) {
+      for (var a = 0; a < assets.length; a++) {
+        if (patterns[p].test(assets[a].name)) return assets[a];
+      }
+    }
+    return null;
+  }
+
+  var DOWNLOAD_SVG =
+    '<svg viewBox="0 0 17 17" fill="none" aria-hidden="true">' +
+    '<path d="M8.5 2v9m0 0L5 7.5M8.5 11L12 7.5M3 14h11" stroke="currentColor" ' +
+    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  function buildCard(key, primary, alt, detected) {
+    var conf = CONF[key];
+    var chosen = primary || alt;
+    var kind = primary ? conf.primaryKind : "ZIP archive";
+    var art = document.createElement("article");
+    art.className = "dl-card" + (detected ? " dl-card--you" : "");
+
+    var html =
+      '<div class="dl-card__head"><span class="dl-card__os">' + conf.name + "</span>" +
+      (detected ? '<span class="dl-card__you">Your platform</span>' : "") + "</div>" +
+      '<a class="btn btn--primary dl-card__btn" href="' + chosen.browser_download_url +
+      '">Download' + DOWNLOAD_SVG + "</a>" +
+      '<div class="dl-card__sub">' + kind + " · " + fmtSize(chosen.size) + "</div>";
+
+    if (primary && alt) {
+      html += '<a class="dl-card__alt" href="' + alt.browser_download_url +
+        '">or download the ZIP</a>';
+    }
+    art.innerHTML = html;
+    return art;
+  }
+
+  function render(release) {
+    var assets = release.assets || [];
+    var os = detectOS();
+    var order = ["windows", "macos", "linux"];
+    if (os) {
+      order.sort(function (a, b) {
+        return (a === os ? -1 : 0) - (b === os ? -1 : 0);
+      });
+    }
+
+    grid.innerHTML = "";
+    var any = false;
+    order.forEach(function (key) {
+      var conf = CONF[key];
+      var primary = pick(assets, conf.primary);
+      var alt = pick(assets, conf.alt);
+      if (!primary && !alt) return; // platform absent from this release
+      any = true;
+      grid.appendChild(buildCard(key, primary, alt, key === os));
+    });
+
+    if (!any) {
+      grid.innerHTML = '<p class="dl__fallback">This release has no prebuilt ' +
+        'binaries. <a href="https://github.com/' + REPO + '/releases/tag/' +
+        encodeURIComponent(release.tag_name) + '">Open it on GitHub →</a></p>';
+    }
+
+    var published = release.published_at
+      ? new Date(release.published_at).toLocaleDateString(undefined,
+        { year: "numeric", month: "short", day: "numeric" })
+      : "";
+    meta.textContent = release.tag_name + (published ? " · released " + published : "");
+
+    var sha = pick(assets, [/SHA256SUMS/i]);
+    if (sha) {
+      checksums.href = sha.browser_download_url;
+      checksums.style.display = "";
+    } else {
+      checksums.style.display = "none";
+    }
+    notes.href = release.html_url;
+    foot.hidden = false;
+  }
+
+  function failSoft() {
+    if (versionWrap) versionWrap.style.display = "none";
+    meta.textContent = "";
+    grid.innerHTML = '<p class="dl__fallback">Couldn\u2019t load releases here. ' +
+      '<a href="https://github.com/' + REPO + '/releases/latest">' +
+      "Open the latest release on GitHub →</a></p>";
+  }
+
+  fetch("https://api.github.com/repos/" + REPO + "/releases")
+    .then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    })
+    .then(function (list) {
+      list = (list || []).filter(function (rel) {
+        return !rel.draft && !rel.prerelease;
+      });
+      if (!list.length) throw new Error("no releases");
+
+      list.forEach(function (rel, i) {
+        var opt = document.createElement("option");
+        opt.value = String(i);
+        opt.textContent = rel.tag_name + (i === 0 ? " (latest)" : "");
+        versionSel.appendChild(opt);
+      });
+      versionSel.addEventListener("change", function () {
+        render(list[Number(versionSel.value)] || list[0]);
+      });
+      render(list[0]);
+    })
+    .catch(failSoft);
+})();

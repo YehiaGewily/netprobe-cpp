@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-09-20
+
 ### Added
 - **Windows installer** (`packaging/windows/netprobe.iss`, Inno Setup): a single `NetProbe-<version>-Windows-Setup.exe` that installs the app, CLI, sample data, and shortcuts, then downloads and launches the official Npcap driver installer when Npcap is missing (downloaded rather than bundled to honor Npcap's license). Wired into CI as a release artifact.
 - **Linux AppImage** (`packaging/linux/build-appimage.sh`): a single self-contained `NetProbe-<version>-Linux-x86_64.AppImage` bundling GTK3/OpenGL and all runtime libraries (libpcap is already static), built and smoke-tested in CI alongside the ZIP.

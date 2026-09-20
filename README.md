@@ -8,7 +8,13 @@ A real-time and offline network traffic analyzer built with **Modern C++20**, **
 
 ## Download
 
-Download from [GitHub Releases](https://github.com/YehiaGewily/netprobe-cpp/releases). Each platform has a **recommended one-click download** that needs no prior setup, plus a plain ZIP for advanced users:
+<p align="center">
+  <a href="https://github.com/YehiaGewily/netprobe-cpp/releases/latest"><img src="https://img.shields.io/github/v/release/YehiaGewily/netprobe-cpp?label=Download%20latest&style=for-the-badge&color=4F8BF5&logo=github" alt="Download latest release"></a>
+  &nbsp;
+  <a href="https://yehia-gewily.me/netprobe-cpp/#download"><img src="https://img.shields.io/badge/Pick%20your%20version-website-2DD4EE?style=for-the-badge" alt="Download picker on the website"></a>
+</p>
+
+The fastest way to grab the right build is the **[download picker on the website](https://yehia-gewily.me/netprobe-cpp/#download)** — it detects your OS and lets you choose any version. Or get everything from [GitHub Releases](https://github.com/YehiaGewily/netprobe-cpp/releases/latest) directly. Each platform has a **recommended one-click download** that needs no prior setup, plus a plain ZIP for advanced users:
 
 | Platform | Recommended | What it does | Plain archive |
 | --- | --- | --- | --- |
