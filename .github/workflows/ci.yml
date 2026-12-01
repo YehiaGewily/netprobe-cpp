@@ -24,7 +24,12 @@ jobs:
             artifact: windows-x64
             build_testing: ON
           - name: Ubuntu x64
-            os: ubuntu-latest
+            # Pinned, not ubuntu-latest: this job builds the AppImage, which
+            # bundles everything except glibc, so it must be built on an older
+            # distro to run on the widest range of user systems. It also keeps
+            # linuxdeploy-plugin-gtk working (it breaks on 26.04, where
+            # gdk-pixbuf-2.0/2.10.0 no longer exists).
+            os: ubuntu-24.04
             artifact: ubuntu-x64
             build_testing: ON
           - name: macOS

@@ -264,8 +264,12 @@ namespace ui {
 
     void GuiLayer::sampleSelectedFlowRate() {
         if (m_selectedFlow.has_value()) {
-            if (!m_flowRateKey || !(*m_flowRateKey == *m_selectedFlow)) {
-                m_flowRateKey = *m_selectedFlow;
+            // Snapshot the key: refreshFlowsCache() is an opaque call as far as
+            // static analysis is concerned, so re-reading m_selectedFlow after
+            // it would be an unchecked optional access.
+            const core::FlowKey selectedKey = *m_selectedFlow;
+            if (!m_flowRateKey || !(*m_flowRateKey == selectedKey)) {
+                m_flowRateKey = selectedKey;
                 m_flowRateHistory.Erase();
                 m_lastFlowSampleTime = 0.0;
             }
@@ -275,7 +279,7 @@ namespace ui {
                 refreshFlowsCache();
                 float rate = 0.0f;
                 for (const auto& flow : m_flowsCache) {
-                    if (flow.key == *m_selectedFlow) {
+                    if (flow.key == selectedKey) {
                         rate = static_cast<float>(flow.rateBytesPerSecond);
                         break;
                     }
